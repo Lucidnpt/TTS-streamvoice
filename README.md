@@ -1,0 +1,217 @@
+# StreamVoice
+
+Ứng dụng đọc văn bản thành tiếng (TTS) cho người livestream. Bạn gõ chữ hoặc bấm phím tắt, StreamVoice đọc câu đó vào micro ảo và hiện phụ đề trong OBS. Giọng nói được tổng hợp bằng [Piper](https://github.com/OHF-Voice/piper1-gpl) ngay trên máy, không cần GPU hay dịch vụ đám mây.
+
+Dự án gồm hai phần:
+
+- **Ứng dụng** (`run.py`, `backend/`, `web/`): dùng khi livestream, chạy trên Windows.
+- **Bộ công cụ tạo giọng** (`tools/`): sinh dữ liệu, chỉnh giọng, lọc lỗi và fine-tune giọng Piper tiếng Việt.
+
+## Tính năng
+
+- Cửa sổ desktop, hoặc điều khiển bằng trình duyệt trên máy tính và điện thoại.
+- Câu nói nhanh kèm phím tắt toàn cục, dùng được cả khi đang trong game.
+- Nút Dừng ngắt câu đang đọc và xóa hàng đợi.
+- Văn bản được chia theo câu; câu sau được tổng hợp trong lúc câu trước đang phát để giảm khoảng lặng.
+- Overlay phụ đề cho OBS: chỉnh cỡ chữ, font, màu, viền và vị trí, cập nhật ngay khi lưu.
+- Ghi độ trễ từng câu vào `logs/latency.csv`.
+
+## Cách hoạt động
+
+```
+Cửa sổ app / trình duyệt ──WebSocket──┐
+Phím tắt toàn cục ────────────────────┼─► hàng đợi ─► tổng hợp (Piper) ─► phát ─► VB-CABLE ─► OBS
+REST API ─────────────────────────────┘                                    │
+                                                                           └─► phụ đề ─► overlay OBS
+```
+
+## Cài đặt
+
+Cần có:
+
+- Windows và Python 3 (đã chạy với Python 3.12).
+- [VB-CABLE](https://vb-audio.com/Cable/) để đưa giọng vào OBS.
+- OBS Studio.
+
+```powershell
+git clone https://github.com/Lucidnpt/TTS-streamvoice.git
+cd TTS-streamvoice
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### Thêm giọng đọc
+
+File giọng không nằm trong repo. Mỗi giọng gồm hai file đi đôi, `.onnx` và `.onnx.json`, đặt trong `voices/`. Để tải một giọng Piper có sẵn:
+
+```powershell
+python -m piper.download_voices vi_VN-vais1000-medium --data-dir voices
+```
+
+Sau đó sửa hai mục trong `config.json`:
+
+```json
+"model_path": "voices/vi_VN-vais1000-medium.onnx",
+"output_device": "CABLE Input"
+```
+
+Nên ghi `output_device` bằng tên. Số thứ tự thiết bị khác nhau giữa các máy và có thể thay đổi khi cắm thêm thiết bị.
+
+## Chạy
+
+```powershell
+python run.py             # mở cửa sổ ứng dụng
+python run.py --web       # chỉ chạy server, điều khiển tại http://127.0.0.1:8765/control
+python run.py --dry-run   # thử giao diện, không cần giọng và không phát ra tiếng
+python run.py --config duong/dan/config.json
+```
+
+Kiểm tra thiết bị phát và giọng:
+
+```powershell
+python -m backend.audio_out                # liệt kê thiết bị phát
+python -m backend.audio_out "CABLE Input"  # phát thử tiếng bíp
+python tools/01_test_piper.py --model voices/vi_VN-vais1000-medium.onnx --text "Xin chào các bạn."
+```
+
+## Kết nối với OBS
+
+1. **Âm thanh:** thêm nguồn **Audio Input Capture**, chọn **CABLE Output**.
+2. **Phụ đề:** thêm nguồn **Browser**, URL `http://127.0.0.1:8765/overlay`, kích thước 1920 × 1080.
+
+Kiểu chữ chỉnh trong tab **Phụ đề** của ứng dụng. URL overlay nhận thêm các tham số sau, được ưu tiên hơn cài đặt trong ứng dụng:
+
+| Tham số | Ý nghĩa |
+|---|---|
+| `hold=1000` | Thời gian giữ phụ đề sau khi đọc xong (ms) |
+| `delay=200` | Hiện phụ đề trễ đi (ms), dùng khi phụ đề hiện sớm hơn tiếng |
+| `size`, `font`, `color`, `outline`, `pos` | Kiểu chữ, ví dụ `?size=60&color=ffffff&pos=top` |
+| `demo=1` | Luôn hiện một câu mẫu để căn chỉnh |
+
+## Cấu hình
+
+Câu nói nhanh, phím tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `config.json` rồi khởi động lại:
+
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `host` | `127.0.0.1` | Đổi thành `0.0.0.0` để điều khiển từ thiết bị khác trong mạng LAN |
+| `port` | `8765` | Cổng server |
+| `pin` | `1234` | Mã PIN cho trang điều khiển và API |
+| `model_path` | `voices/en_US-lessac-medium.onnx` | File giọng |
+| `output_device` | `CABLE Input` | Tên, một phần tên hoặc số thứ tự thiết bị; `null` là loa mặc định |
+| `speed` | `1.0` | Tốc độ đọc, lớn hơn 1 là nhanh hơn |
+| `max_chars` | `400` | Số ký tự tối đa mỗi lần đọc, phần thừa bị cắt |
+| `max_queue` | `5` | Số câu tối đa trong hàng đợi |
+| `log_latency` | `true` | Ghi `logs/latency.csv` |
+
+Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.json`.
+
+> **Lưu ý:** hãy đổi `pin` trước khi đặt `host` thành `0.0.0.0`. Trang overlay không yêu cầu PIN, nên ai trong mạng LAN cũng xem được phụ đề.
+
+Phím tắt mặc định: `Ctrl+Alt+1` đến `Ctrl+Alt+4` cho câu nói nhanh, `Ctrl+Alt+S` để dừng.
+
+### REST API
+
+| Phương thức | Đường dẫn | Nội dung |
+|---|---|---|
+| POST | `/api/speak` | `{"text": "..."}` |
+| POST | `/api/stop` | Không có |
+| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề |
+
+Mọi yêu cầu cần header `X-Pin`.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/api/stop -Method Post -Headers @{ "X-Pin" = "1234" }
+```
+
+## Tạo giọng tiếng Việt riêng
+
+Phần này không cần thiết nếu bạn chỉ dùng giọng có sẵn. Bước 1 đến 4 chạy trên Windows. Bước 5 cần GPU NVIDIA và Ubuntu trên WSL2.
+
+```powershell
+pip install zerotts pedalboard pyloudnorm soundfile
+
+# 1. Tạo kịch bản đọc: câu mẫu có sẵn, thêm câu lọc từ một file văn bản
+python tools/make_script.py --lang vi --book vanban.txt --n 600
+
+# 2. Sinh âm thanh bằng ZeroTTS từ file zip giọng (thử 10 câu trước, rồi sinh toàn bộ)
+python tools/gen_zerotts.py --voice "C:/duong/dan/giong.zip" --test 10
+python tools/gen_zerotts.py --voice "C:/duong/dan/giong.zip"
+
+# 3. Chỉnh giọng: nghe thử bằng giao diện, hoặc xử lý cả thư mục bằng dòng lệnh
+python tools/adjust_voice_gui.py --in dataset/wavs
+python tools/adjust_voice.py --in dataset/wavs --pitch 0.5 --bass -0.5 --treble 0.5
+
+# 4. Đóng gói
+python tools/pack_dataset.py --wavs dataset/wavs/macro-output --meta dataset/metadata.csv --out dataset.zip
+```
+
+```bash
+# 5. Trong Ubuntu (WSL2): cài môi trường, lọc bằng ASR, huấn luyện và xuất vào voices/
+bash /mnt/d/project/streamvoice/tools/run_all.sh    # sửa theo đường dẫn trên máy bạn
+```
+
+`run_all.sh` chạy trong tmux, tự giảm batch khi hết bộ nhớ GPU và chạy tiếp từ checkpoint cuối khi bạn chạy lại lệnh. Bấm `Ctrl+C` một lần để tạm dừng huấn luyện. Bước lọc dùng PhoWhisper, cần token Hugging Face; nếu không có, script chuyển sang `openai/whisper-medium`.
+
+Script chỉ tự xuất giọng khi chạy đủ số epoch. Để xuất sớm hơn từ một checkpoint:
+
+```bash
+source ~/piper1-gpl/.venv/bin/activate
+python tools/train_local.py export --run-dir ~/sv/run --checkpoint duong/dan/file.ckpt --out voices
+```
+
+Không có GPU phù hợp thì dùng `tools/finetune_piper.ipynb` trên Google Colab.
+
+### Giọng `streamvoice` hiện tại
+
+| Mục | Giá trị |
+|---|---|
+| Giọng nền | `vi_VN` vais1000, mức medium |
+| Dữ liệu | Giọng tổng hợp bằng ZeroTTS |
+| Sau khi lọc ASR | 590/652 câu, 28,3 phút |
+| Cấu hình huấn luyện | Batch 4, đặt tối đa 2000 epoch, tạm dừng trước khi đủ |
+| Checkpoint đã lưu | Epoch 436, `val_mel` 0,3905 |
+| Tốc độ đọc | RTF khoảng 0,04; có câu đầu tiên sau khoảng 0,12 giây (đo một lần trên máy phát triển, chưa tính độ trễ thiết bị phát) |
+
+Dữ liệu huấn luyện không có chữ số và từ mượn, nên hãy viết số thành chữ, ví dụ "hai mươi" thay cho "20".
+
+## Cấu trúc thư mục
+
+```
+run.py                     điểm khởi chạy
+config.json                cấu hình
+backend/
+  app.py                   server FastAPI: WebSocket, REST, trang web
+  speaker.py               hàng đợi, luồng tổng hợp và luồng phát
+  tts_engine.py            gọi Piper
+  audio_out.py             phát ra thiết bị âm thanh
+  hotkeys.py               phím tắt toàn cục
+  text_utils.py            chuẩn hóa và chia câu
+  config.py                đọc và ghi cấu hình
+web/
+  control.html             trang điều khiển
+  overlay.html             phụ đề cho OBS
+tools/
+  01_test_piper.py         đo tốc độ và nghe thử giọng
+  make_script.py           tạo kịch bản đọc
+  gen_zerotts.py           sinh âm thanh bằng ZeroTTS
+  adjust_voice.py, adjust_voice_gui.py   chỉnh giọng hàng loạt
+  pack_dataset.py          đóng gói dữ liệu
+  asr_filter.py            lọc câu đọc sai bằng ASR
+  setup_train_env.sh       cài môi trường huấn luyện
+  train_local.py           huấn luyện và xuất ONNX
+  run_all.sh               chạy tự động toàn bộ bước huấn luyện
+  finetune_piper.ipynb     huấn luyện trên Colab
+voices/                    file giọng (không đưa lên Git)
+```
+
+## Sự cố thường gặp
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Không tìm thấy thiết bị phát | Chạy `python -m backend.audio_out` rồi sửa `output_device` |
+| Không mở được thiết bị phát | Chọn số thứ tự của dòng MME, tắt "Allow applications to take exclusive control" trong Sound settings |
+| Lỗi khi nạp giọng | Kiểm tra `model_path` và file `.onnx.json` nằm cạnh file `.onnx` |
+| Phụ đề hiện sớm hơn tiếng | Thêm `?delay=200` vào URL overlay |
+| Hết bộ nhớ GPU khi huấn luyện | `train_local.py`: thêm `--batch-size 2` hoặc `--segment-size 4096` |

@@ -2,8 +2,8 @@
   "host": "127.0.0.1",
   "port": 8765,
   "pin": "1234",
-  "model_path": "voices/en_US-lessac-medium.onnx",
-  "output_device": "9",
+  "model_path": "voices/streamvoice.onnx",
+  "output_device": "CABLE Input",
   "speed": 1.0,
   "max_chars": 400,
   "max_queue": 5,
@@ -11,22 +11,22 @@
   "phrases": [
     {
       "label": "Thanks!",
-      "text": "Thank you so much for the follow!",
+      "text": "Cảm ơn mọi người!!",
       "hotkey": "ctrl+alt+1"
     },
     {
       "label": "Welcome",
-      "text": "Welcome to the stream, everyone.",
+      "text": "Chào mừng đến với buổi phát trực tiếp hôm nay",
       "hotkey": "ctrl+alt+2"
     },
     {
       "label": "One sec",
-      "text": "Give me one second, I will be right back.",
+      "text": "Đợi tui một chút nhé!",
       "hotkey": "ctrl+alt+3"
     },
     {
       "label": "Good game",
-      "text": "Good game, well played everyone.",
+      "text": "Chơi hay lắm",
       "hotkey": "ctrl+alt+4"
     }
   ],

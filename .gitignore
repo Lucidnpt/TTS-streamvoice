@@ -4,6 +4,7 @@ __pycache__/
 
 voices/*.onnx
 voices/*.onnx.json
+voices/*/
 dataset/
 dataset_test/
 *.zip
@@ -13,3 +14,7 @@ logs/
 .vscode/
 Thumbs.db
 config.json.tmp
+
+vanban.txt
+training_artifacts/
+asr_filter_report.csv
