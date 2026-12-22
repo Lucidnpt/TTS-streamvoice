@@ -2,16 +2,18 @@
 import asyncio
 import json
 import secrets
+import unicodedata
 from contextlib import asynccontextmanager
-from typing import List, Literal
+from typing import List, Literal, Optional
 
-from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from . import hotkeys as hk
 from .audio_out import NullSink, SoundDeviceSink
-from .config import DEFAULT_OVERLAY, DEFAULT_PHRASES, DEFAULT_STOP_HOTKEY, ROOT, load_config, save_settings
+from .config import (DEFAULT_ABBREVIATIONS, DEFAULT_OVERLAY, DEFAULT_PHRASES, DEFAULT_STOP_HOTKEY, ROOT, SETTINGS_KEYS,
+                     load_config, save_settings)
 from .speaker import Speaker
 from .tts_engine import FakeEngine, PiperEngine
 
@@ -32,6 +34,16 @@ class Phrase(BaseModel):
     hotkey: str = Field("", max_length=60)
 
 
+class Pronunciation(BaseModel):
+    word: str = Field(..., min_length=1, max_length=60)
+    reading: str = Field("", max_length=200)
+
+
+class Abbreviation(BaseModel):
+    word: str = Field(..., max_length=60)
+    full: str = Field(..., max_length=200)
+
+
 class OverlayStyle(BaseModel):
     font_size: int = Field(44, ge=12, le=200)
     font_family: str = Field("Segoe UI", min_length=1, max_length=60, pattern=r"^[^;{}<>\"]+$")
@@ -45,6 +57,24 @@ class Settings(BaseModel):
     stop_hotkey: str = Field("", max_length=60)
     hotkeys_enabled: bool = True
     overlay: OverlayStyle = Field(default_factory=OverlayStyle)
+    # Không gửi các trường này thì giữ nguyên giá trị đang có.
+    english_words: Optional[bool] = None
+    pronunciations: Optional[List[Pronunciation]] = Field(None, max_length=500)
+    abbreviations: Optional[List[Abbreviation]] = Field(None, max_length=500)
+
+
+def clean_words(entries, tab):
+    """Gộp khoảng trắng; báo lỗi nếu có từ trống hoặc trùng."""
+    entries = [{k: " ".join(v.split()) for k, v in e.items()} for e in entries]
+    seen = set()
+    for e in entries:
+        key = unicodedata.normalize("NFC", e["word"]).lower()
+        if not key:
+            raise HTTPException(400, f"Có dòng trong tab {tab} đang để trống từ.")
+        if key in seen:
+            raise HTTPException(400, f"Từ '{e['word']}' bị trùng trong tab {tab}.")
+        seen.add(key)
+    return entries
 
 
 class Hub:
@@ -91,6 +121,7 @@ def create_app(dry_run=False, cfg=None):
             print("Chế độ chạy thử (--dry-run): không dùng Piper, không phát ra loa.")
         else:
             engine = PiperEngine(cfg["model_path"], cfg["speed"])
+            engine.set_pronunciations(cfg["pronunciations"], cfg["english_words"], cfg["abbreviations"])
             sink = SoundDeviceSink(cfg["output_device"])
             print(f"Đã nạp model trong {engine.load_seconds:.1f}s, sample rate {engine.sample_rate} Hz")
         log_path = ROOT / "logs" / "latency.csv" if cfg["log_latency"] else None
@@ -137,19 +168,29 @@ def create_app(dry_run=False, cfg=None):
 
     # ---- cài đặt -------------------------------------------------------------------
     def current_settings():
-        return {key: cfg[key] for key in ("phrases", "stop_hotkey", "hotkeys_enabled", "overlay")}
+        return {key: cfg[key] for key in SETTINGS_KEYS}
 
     @app.get("/api/settings")
     def get_settings(x_pin: str = Header(default="")):
         check_pin(x_pin)
         return {**current_settings(), "hotkeys_available": box["hotkeys"].available,
                 "defaults": {"phrases": DEFAULT_PHRASES, "stop_hotkey": DEFAULT_STOP_HOTKEY,
-                             "overlay": DEFAULT_OVERLAY}}
+                             "overlay": DEFAULT_OVERLAY, "english_words": True, "pronunciations": [],
+                             "abbreviations": DEFAULT_ABBREVIATIONS}}
+
+    @app.get("/api/reading")
+    def get_reading(word: str = Query(max_length=60), x_pin: str = Header(default="")):
+        """Cách đọc mặc định của một từ tiếng Anh, để gợi ý trong tab Cách đọc."""
+        check_pin(x_pin)
+        return {"word": word, "reading": box["speaker"].engine.default_reading(word)}
 
     @app.put("/api/settings")
     async def put_settings(body: Settings, x_pin: str = Header(default="")):
         check_pin(x_pin)
         data = body.model_dump()
+        for key in ("english_words", "pronunciations", "abbreviations"):
+            if data[key] is None:
+                data[key] = cfg[key]
         for p in data["phrases"]:
             p["label"], p["text"] = p["label"].strip(), p["text"].strip()
             p["hotkey"] = hk.normalize_hotkey(p["hotkey"])
@@ -171,8 +212,15 @@ def create_app(dry_run=False, cfg=None):
                 raise HTTPException(400, f"Phím '{key}' bị trùng giữa '{seen[key]}' và '{who}'.")
             seen[key] = who
 
+        data["pronunciations"] = clean_words(data["pronunciations"], "Cách đọc")
+        data["abbreviations"] = clean_words(data["abbreviations"], "Viết tắt")
+        for a in data["abbreviations"]:
+            if not a["full"]:
+                raise HTTPException(400, f"Từ viết tắt '{a['word']}' chưa có nội dung đầy đủ.")
+
         save_settings(cfg["config_path"], data)
         cfg.update(data)
+        box["speaker"].engine.set_pronunciations(cfg["pronunciations"], cfg["english_words"], cfg["abbreviations"])
         errors = box["hotkeys"].apply(cfg["phrases"], cfg["stop_hotkey"], cfg["hotkeys_enabled"])
         await hub.broadcast({"type": "phrases", "phrases": cfg["phrases"]})
         await hub.broadcast({"type": "overlay_style", **cfg["overlay"]})

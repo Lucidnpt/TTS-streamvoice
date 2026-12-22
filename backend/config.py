@@ -23,6 +23,13 @@ DEFAULT_OVERLAY = {
     "position": "bottom",         # "bottom" | "top"
 }
 
+DEFAULT_ABBREVIATIONS = [{"word": w, "full": f} for w, f in (
+    ("ko", "không"), ("đc", "được"), ("dc", "được"), ("mn", "mọi người"), ("mng", "mọi người"),
+    ("ae", "anh em"), ("ace", "anh chị em"), ("mk", "mình"), ("cx", "cũng"), ("vs", "với"),
+    ("trc", "trước"), ("ntn", "như thế nào"), ("nma", "nhưng mà"), ("hnay", "hôm nay"),
+    ("tks", "cảm ơn"), ("sn", "sinh nhật"), ("kb", "kết bạn"), ("ib", "inbox"),
+)]
+
 DEFAULTS = {
     "host": "127.0.0.1",          # đổi thành "0.0.0.0" nếu muốn mở control panel từ điện thoại
     "port": 8765,
@@ -37,10 +44,14 @@ DEFAULTS = {
     "stop_hotkey": DEFAULT_STOP_HOTKEY,
     "hotkeys_enabled": True,
     "overlay": DEFAULT_OVERLAY,
+    "english_words": True,        # giọng tiếng Việt: Việt hóa từ tiếng Anh
+    "pronunciations": [],         # từ điển: [{"word": "...", "reading": "..."}], reading trống = cách đọc mặc định
+    "abbreviations": DEFAULT_ABBREVIATIONS,   # từ viết tắt: [{"word": "mn", "full": "mọi người"}]
 }
 
 # Các khóa người dùng chỉnh được từ giao diện cài đặt.
-SETTINGS_KEYS = ("phrases", "stop_hotkey", "hotkeys_enabled", "overlay")
+SETTINGS_KEYS = ("phrases", "stop_hotkey", "hotkeys_enabled", "overlay", "english_words", "pronunciations",
+                 "abbreviations")
 
 
 def load_config(path=None):

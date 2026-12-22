@@ -13,6 +13,8 @@ Dự án gồm hai phần:
 - Câu nói nhanh kèm phím tắt toàn cục, dùng được cả khi đang trong game.
 - Nút Dừng ngắt câu đang đọc và xóa hàng đợi.
 - Văn bản được chia theo câu; câu sau được tổng hợp trong lúc câu trước đang phát để giảm khoảng lặng.
+- Đọc được câu tiếng Việt lẫn từ tiếng Anh, có từ điển để tự chỉnh cách đọc.
+- Tự đọc đầy đủ từ viết tắt ("mn" thành "mọi người"), danh sách chỉnh được trong ứng dụng.
 - Overlay phụ đề cho OBS: chỉnh cỡ chữ, font, màu, viền và vị trí, cập nhật ngay khi lưu.
 - Ghi độ trễ từng câu vào `logs/latency.csv`.
 
@@ -91,7 +93,7 @@ Kiểu chữ chỉnh trong tab **Phụ đề** của ứng dụng. URL overlay n
 
 ## Cấu hình
 
-Câu nói nhanh, phím tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `config.json` rồi khởi động lại:
+Câu nói nhanh, phím tắt, cách đọc, từ viết tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `config.json` rồi khởi động lại:
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -104,6 +106,9 @@ Câu nói nhanh, phím tắt và kiểu phụ đề chỉnh được trong ứng
 | `max_chars` | `400` | Số ký tự tối đa mỗi lần đọc, phần thừa bị cắt |
 | `max_queue` | `5` | Số câu tối đa trong hàng đợi |
 | `log_latency` | `true` | Ghi `logs/latency.csv` |
+| `english_words` | `true` | Đọc từ tiếng Anh theo kiểu Việt hóa (chỉ với giọng tiếng Việt) |
+| `abbreviations` | 18 từ hay gặp | Từ viết tắt: `[{"word": "mn", "full": "mọi người"}]` |
+| `pronunciations` | `[]` | Từ điển cách đọc: `[{"word": "animation", "reading": "a ni mây sần"}]` |
 
 Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.json`.
 
@@ -111,13 +116,32 @@ Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.js
 
 Phím tắt mặc định: `Ctrl+Alt+1` đến `Ctrl+Alt+4` cho câu nói nhanh, `Ctrl+Alt+S` để dừng.
 
+### Từ tiếng Anh và cách đọc
+
+Với giọng tiếng Việt, StreamVoice tự nhận ra từ tiếng Anh trong câu và đọc theo kiểu Việt hóa, ví dụ "animation này thú vị đấy" đọc là "a ni mây sần này thú vị đấy". Phụ đề vẫn giữ nguyên chữ gốc.
+
+Cách đọc được chọn theo thứ tự:
+
+1. Từ điển của bạn trong tab **Cách đọc**. Để trống cách đọc nếu chỉ muốn một từ viết giống tiếng Việt, như "can" hay "me", luôn được coi là tiếng Anh.
+2. Từ điển có sẵn `backend/loanwords_vi.txt`, khoảng 380 từ hay gặp khi stream.
+3. Tự chuyển từ phiên âm Anh sang âm tiết Việt gần nhất. Cách này kém tự nhiên hơn từ viết tay.
+
+Từ viết tắt có tab **Viết tắt** riêng và được đổi thành nội dung đầy đủ trước các bước trên.
+
+Xem một câu được chuyển thành gì (không tính từ viết tắt và từ điển của bạn):
+
+```powershell
+python -m backend.pronounce "Bạn có skill tốt đấy"
+```
+
 ### REST API
 
 | Phương thức | Đường dẫn | Nội dung |
 |---|---|---|
 | POST | `/api/speak` | `{"text": "..."}` |
 | POST | `/api/stop` | Không có |
-| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề |
+| GET | `/api/reading?word=skill` | Cách đọc mặc định của một từ |
+| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, cách đọc, từ viết tắt |
 
 Mọi yêu cầu cần header `X-Pin`.
 
@@ -188,6 +212,8 @@ backend/
   audio_out.py             phát ra thiết bị âm thanh
   hotkeys.py               phím tắt toàn cục
   text_utils.py            chuẩn hóa và chia câu
+  pronounce.py             cách đọc từ tiếng Anh và từ điển
+  loanwords_vi.txt         cách đọc có sẵn của từ tiếng Anh hay gặp
   config.py                đọc và ghi cấu hình
 web/
   control.html             trang điều khiển

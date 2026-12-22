@@ -88,6 +88,9 @@
   @media (max-width: 720px) {
     .prow { grid-template-columns: 1fr; } .plabels { display: none; }
   }
+  #rlist, #alist { display: grid; gap: 10px; }
+  .rrow { grid-template-columns: 1fr 1.6fr auto; }
+  @media (max-width: 720px) { .rrow { grid-template-columns: 1fr; } }
   .field { display: grid; gap: 6px; }
   .field > span { font-size: 13px; color: var(--muted); }
   .stopline { display: grid; grid-template-columns: 210px 1fr; gap: 12px; align-items: end; }
@@ -135,6 +138,8 @@
   <nav role="tablist">
     <button role="tab" data-for="control">Điều khiển</button>
     <button role="tab" data-for="phrases-tab">Câu nói nhanh &amp; Hotkey</button>
+    <button role="tab" data-for="reading-tab">Cách đọc</button>
+    <button role="tab" data-for="abbr-tab">Viết tắt</button>
     <button role="tab" data-for="caption-tab">Phụ đề</button>
     <button role="tab" data-for="obs-tab">OBS</button>
   </nav>
@@ -181,6 +186,45 @@
       <button id="pcancel">Hủy thay đổi</button>
       <button id="psave" class="primary">Lưu</button>
     </div>
+  </section>
+
+  <!-- ============ CÁCH ĐỌC ============ -->
+  <section data-tab="reading-tab" hidden>
+    <div>
+      <label class="switch"><input type="checkbox" id="enwords"> Tự đọc từ tiếng Anh theo kiểu Việt hóa</label>
+      <p class="hint" style="margin-top:8px">Ví dụ "skill" đọc là "xì kiu". Chỉ áp dụng cho giọng tiếng Việt. Phụ đề luôn giữ nguyên chữ bạn gõ.</p>
+    </div>
+    <div>
+      <h2>Từ điển cách đọc</h2>
+      <p class="hint" style="margin-bottom:10px">Gõ một từ để xem cách đọc mặc định (chữ mờ ở ô bên phải). Nghe chưa ổn thì ghi cách đọc của bạn bằng tiếng Việt. Để trống nếu muốn dùng cách đọc mặc định.</p>
+      <div id="rlist"></div>
+      <div class="row"><button id="radd">+ Thêm từ</button></div>
+    </div>
+    <div class="row">
+      <span class="spacer"></span>
+      <span class="dirty" id="rdirty" hidden>Có thay đổi chưa lưu</span>
+      <button id="rcancel">Hủy thay đổi</button>
+      <button id="rsave" class="primary">Lưu</button>
+    </div>
+    <p class="hint">"Nghe thử" dùng cách đọc đã lưu và phát như câu bình thường, nên người xem stream cũng nghe thấy.</p>
+  </section>
+
+  <!-- ============ VIẾT TẮT ============ -->
+  <section data-tab="abbr-tab" hidden>
+    <div>
+      <h2>Từ viết tắt</h2>
+      <p class="hint" style="margin-bottom:10px">Khi gặp từ viết tắt, StreamVoice đọc nội dung đầy đủ, ví dụ "mn" đọc là "mọi người". Phụ đề vẫn giữ nguyên chữ bạn gõ. Không phân biệt chữ hoa, chữ thường.</p>
+      <div id="alist"></div>
+      <div class="row"><button id="aadd">+ Thêm từ viết tắt</button></div>
+    </div>
+    <div class="row">
+      <button id="areset" class="danger">Khôi phục mặc định</button>
+      <span class="spacer"></span>
+      <span class="dirty" id="adirty" hidden>Có thay đổi chưa lưu</span>
+      <button id="acancel">Hủy thay đổi</button>
+      <button id="asave" class="primary">Lưu</button>
+    </div>
+    <p class="hint">"Nghe thử" dùng nội dung đã lưu và phát như câu bình thường, nên người xem stream cũng nghe thấy.</p>
   </section>
 
   <!-- ============ PHỤ ĐỀ ============ -->
@@ -343,7 +387,7 @@
   $('#pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('#connect').click(); });
 
   // ---------------- API cài đặt ----------------
-  let saved = null, defaults = null, pdraft = null, odraft = null;
+  let saved = null, defaults = null, pdraft = null, odraft = null, rdraft = null, adraft = null;
 
   async function api(method, path, body) {
     const r = await fetch(path, {
@@ -360,18 +404,25 @@
   }
 
   const phrasePart = () => ({ phrases: saved.phrases, stop_hotkey: saved.stop_hotkey, hotkeys_enabled: saved.hotkeys_enabled });
+  const readingPart = () => ({ english_words: saved.english_words, pronunciations: saved.pronunciations });
+  const pick = s => ({ phrases: s.phrases, stop_hotkey: s.stop_hotkey, hotkeys_enabled: s.hotkeys_enabled, overlay: s.overlay,
+                       english_words: s.english_words, pronunciations: s.pronunciations, abbreviations: s.abbreviations });
+  const adirty = () => !same(adraft, saved.abbreviations);
+  const rdirty = () => !same(rdraft, readingPart());
   const pdirty = () => !same(pdraft, phrasePart());
   const odirty = () => !same(odraft, saved.overlay);
 
   async function loadSettings() {
     try {
       const s = await api('GET', '/api/settings');
-      const keepP = saved && pdirty(), keepO = saved && odirty();
-      saved = { phrases: s.phrases, stop_hotkey: s.stop_hotkey, hotkeys_enabled: s.hotkeys_enabled, overlay: s.overlay };
+      const keepP = saved && pdirty(), keepO = saved && odirty(), keepR = saved && rdirty(), keepA = saved && adirty();
+      saved = pick(s);
       defaults = s.defaults;
       $('#hkunavail').hidden = s.hotkeys_available;
       if (!keepP) { pdraft = clone(phrasePart()); renderEditor(); }
       if (!keepO) { odraft = clone(saved.overlay); renderOverlayForm(); }
+      if (!keepR) { rdraft = clone(readingPart()); renderReadings(); }
+      if (!keepA) { adraft = clone(saved.abbreviations); renderAbbr(); }
       updateDirty();
     } catch (e) { toast('Không tải được cài đặt: ' + e.message); }
   }
@@ -379,7 +430,7 @@
   async function saveSettings(body, okMsg) {
     try {
       const r = await api('PUT', '/api/settings', body);
-      saved = { phrases: r.phrases, stop_hotkey: r.stop_hotkey, hotkeys_enabled: r.hotkeys_enabled, overlay: r.overlay };
+      saved = pick(r);
       return r;
     } catch (e) { toast(e.message); return null; }
   }
@@ -388,6 +439,8 @@
     if (!saved) return;
     $('#pdirty').hidden = !pdirty();
     $('#odirty').hidden = !odirty();
+    if (rdraft) $('#rdirty').hidden = !rdirty();
+    if (adraft) $('#adirty').hidden = !adirty();
   }
 
   // ---------------- editor câu nói nhanh ----------------
@@ -492,6 +545,93 @@
     stopRecord(true, [...mods, k].join('+'));
   }, true);
   window.addEventListener('mousedown', e => { if (recording && e.target !== recording.input && !e.target.closest('.hk')) stopRecord(false); }, true);
+
+  // ---------------- cách đọc ----------------
+  function renderReadings() {
+    $('#enwords').checked = rdraft.english_words;
+    const list = $('#rlist');
+    list.replaceChildren();
+    if (!rdraft.pronunciations.length) list.append(el('p', { className: 'hint', textContent: 'Chưa có từ nào. Bấm "+ Thêm từ".' }));
+    rdraft.pronunciations.forEach((p, i) => {
+      const word = el('input', { value: p.word, placeholder: 'Từ, vd. animation', maxLength: 60, spellcheck: false });
+      const reading = el('input', { value: p.reading, placeholder: 'Cách đọc', maxLength: 200, spellcheck: false });
+      word.setAttribute('aria-label', 'Từ');
+      reading.setAttribute('aria-label', 'Cách đọc');
+      const test = el('button', { className: 'small', textContent: 'Nghe thử', type: 'button' });
+      const refresh = () => {
+        test.disabled = !saved.pronunciations.some(s => same(s, p));
+        test.title = test.disabled ? 'Lưu trước rồi mới nghe thử được' : '';
+      };
+      let timer;
+      const suggest = async () => {
+        const w = p.word.trim();
+        const r = w ? await api('GET', '/api/reading?word=' + encodeURIComponent(w)).catch(() => null) : null;
+        if (w === p.word.trim()) reading.placeholder = r && r.reading ? 'Mặc định: ' + r.reading : 'Cách đọc';
+      };
+      word.oninput = () => { p.word = word.value; clearTimeout(timer); timer = setTimeout(suggest, 250); refresh(); updateDirty(); };
+      suggest();
+      reading.oninput = () => { p.reading = reading.value; refresh(); updateDirty(); };
+      test.onclick = () => send({ type: 'speak', text: p.word });
+      const del = el('button', { className: 'small', textContent: '✕', title: 'Xóa', type: 'button' });
+      del.onclick = () => { rdraft.pronunciations.splice(i, 1); renderReadings(); updateDirty(); };
+      refresh();
+      list.append(el('div', { className: 'prow rrow' }, word, reading, el('div', { className: 'ops' }, test, del)));
+    });
+  }
+  $('#enwords').onchange = e => { rdraft.english_words = e.target.checked; updateDirty(); };
+  $('#radd').onclick = () => {
+    rdraft.pronunciations.push({ word: '', reading: '' });
+    renderReadings(); updateDirty();
+    $('#rlist .prow:last-child input').focus();
+  };
+  $('#rcancel').onclick = () => { rdraft = clone(readingPart()); renderReadings(); updateDirty(); };
+  $('#rsave').onclick = async () => {
+    const r = await saveSettings({ ...phrasePart(), overlay: saved.overlay, ...rdraft });
+    if (!r) return;
+    rdraft = clone(readingPart()); renderReadings(); updateDirty();
+    toast('Đã lưu cách đọc.', true);
+  };
+
+  // ---------------- viết tắt ----------------
+  function renderAbbr() {
+    const list = $('#alist');
+    list.replaceChildren();
+    if (!adraft.length) list.append(el('p', { className: 'hint', textContent: 'Chưa có từ nào. Bấm "+ Thêm từ viết tắt".' }));
+    adraft.forEach((a, i) => {
+      const word = el('input', { value: a.word, placeholder: 'Viết tắt, vd. mn', maxLength: 60, spellcheck: false });
+      const full = el('input', { value: a.full, placeholder: 'Đầy đủ, vd. mọi người', maxLength: 200, spellcheck: false });
+      word.setAttribute('aria-label', 'Từ viết tắt');
+      full.setAttribute('aria-label', 'Nội dung đầy đủ');
+      const test = el('button', { className: 'small', textContent: 'Nghe thử', type: 'button' });
+      const refresh = () => {
+        test.disabled = !saved.abbreviations.some(s => same(s, a));
+        test.title = test.disabled ? 'Lưu trước rồi mới nghe thử được' : '';
+      };
+      word.oninput = () => { a.word = word.value; refresh(); updateDirty(); };
+      full.oninput = () => { a.full = full.value; refresh(); updateDirty(); };
+      test.onclick = () => send({ type: 'speak', text: a.word });
+      const del = el('button', { className: 'small', textContent: '✕', title: 'Xóa', type: 'button' });
+      del.onclick = () => { adraft.splice(i, 1); renderAbbr(); updateDirty(); };
+      refresh();
+      list.append(el('div', { className: 'prow rrow' }, word, full, el('div', { className: 'ops' }, test, del)));
+    });
+  }
+  $('#aadd').onclick = () => {
+    adraft.push({ word: '', full: '' });
+    renderAbbr(); updateDirty();
+    $('#alist .prow:last-child input').focus();
+  };
+  $('#areset').onclick = () => {
+    if (!confirm('Thay toàn bộ từ viết tắt bằng danh sách mặc định? (Chưa lưu cho tới khi bấm Lưu)')) return;
+    adraft = clone(defaults.abbreviations); renderAbbr(); updateDirty();
+  };
+  $('#acancel').onclick = () => { adraft = clone(saved.abbreviations); renderAbbr(); updateDirty(); };
+  $('#asave').onclick = async () => {
+    const r = await saveSettings({ ...phrasePart(), overlay: saved.overlay, abbreviations: adraft });
+    if (!r) return;
+    adraft = clone(saved.abbreviations); renderAbbr(); updateDirty();
+    toast('Đã lưu từ viết tắt.', true);
+  };
 
   // ---------------- phụ đề ----------------
   const FONTS = ['Segoe UI', 'Arial', 'Tahoma', 'Verdana', 'Calibri', 'Trebuchet MS', 'Roboto',

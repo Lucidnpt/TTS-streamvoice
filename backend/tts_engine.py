@@ -3,6 +3,8 @@ import time
 
 import numpy as np
 
+from .pronounce import Abbreviations, Pronouncer
+
 
 class PiperEngine:
     """Nạp model một lần, tổng hợp một đoạn văn bản thành mảng float32 mono."""
@@ -17,10 +19,24 @@ class PiperEngine:
         if speed != 1.0:
             length_scale = self.voice.config.length_scale / speed
         self.syn_config = SynthesisConfig(length_scale=length_scale)
+        self.abbreviations = Abbreviations()
+        # Chỉ giọng tiếng Việt mới cần xử lý từ tiếng Anh lẫn trong câu.
+        self.pronouncer = Pronouncer() if self.voice.config.espeak_voice.split("-")[0] == "vi" else None
         list(self.voice.synthesize("Warm up.", self.syn_config))   # khởi động ONNX Runtime
         self.load_seconds = time.perf_counter() - t0
 
+    def set_pronunciations(self, entries, english_words, abbreviations=()):
+        self.abbreviations.update(abbreviations)
+        if self.pronouncer:
+            self.pronouncer.update(entries, english_words)
+
+    def default_reading(self, word):
+        return self.pronouncer.reading(word) if self.pronouncer else ""
+
     def synthesize(self, text):
+        text = self.abbreviations.apply(text)       # trước, để cụm đầy đủ có từ tiếng Anh vẫn được Việt hóa
+        if self.pronouncer:
+            text = self.pronouncer.apply(text)
         chunks = [c.audio_float_array for c in self.voice.synthesize(text, self.syn_config)]
         return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
 
@@ -30,12 +46,18 @@ class FakeEngine:
 
     sample_rate = 22050
 
+    def set_pronunciations(self, entries, english_words, abbreviations=()):
+        pass
+
+    def default_reading(self, word):
+        return ""
+
     def synthesize(self, text):
         time.sleep(0.05)
         return np.zeros(int(self.sample_rate * 0.06 * len(text)), dtype=np.float32)
 
 
-if __name__ == "__main__":    
+if __name__ == "__main__":      # python -m backend.tts_engine <model.onnx> [câu]
     import sys
 
     engine = PiperEngine(sys.argv[1])
