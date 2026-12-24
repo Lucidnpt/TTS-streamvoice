@@ -6,7 +6,7 @@ Kiến trúc phân lớp (chi tiết trong docs/ARCHITECTURE.md):
         │ HTTP / WebSocket
     app.py + auth.py + hub.py                   (API: xác thực, định tuyến, đẩy sự kiện)
         │
-    SettingsService, Speaker, HistoryStore      (nghiệp vụ)
+    SettingsService, Speaker, HistoryStore, PhoneAccess      (nghiệp vụ)
         │
     PiperEngine / FakeEngine, SoundDeviceSink / NullSink, SQLite, config.json   (hạ tầng)
 
@@ -26,10 +26,11 @@ from pydantic import ValidationError
 from . import hotkeys as hk
 from .audio_out import NullSink, SoundDeviceSink
 from .auth import AuthManager, LockedOut
-from .config import ROOT, VOICE_PRESETS, voice_params
+from .config import DATA_DIR, ROOT, VOICE_PRESETS, voice_params
 from .history import HistoryStore
 from .hub import Hub
-from .schemas import LoginBody, Settings, SpeakBody, VoiceStyle
+from .lan import PhoneAccess, is_loopback, list_networks
+from .schemas import LoginBody, PhoneBody, Settings, SpeakBody, VoiceStyle
 from .settings_service import SettingsError, SettingsService
 from .speaker import Speaker
 from .tts_engine import FakeEngine, PiperEngine
@@ -66,7 +67,7 @@ def build_services(cfg, emit, dry_run=False):
         engine = PiperEngine(cfg["model_path"], cfg["speed"])
         sink = SoundDeviceSink(cfg["output_device"])
         log.info("Đã nạp model trong %.1fs, sample rate %d Hz", engine.load_seconds, engine.sample_rate)
-    log_path = ROOT / "logs" / "latency.csv" if cfg["log_latency"] else None
+    log_path = DATA_DIR / "logs" / "latency.csv" if cfg["log_latency"] else None
     speaker = Speaker(engine, sink, emit, cfg["max_queue"], cfg["max_chars"], log_path)
     history = HistoryStore(cfg["history_path"], cfg.get("history_days")) if cfg.get("history_path") else None
     if history:
@@ -77,7 +78,7 @@ def build_services(cfg, emit, dry_run=False):
     return Services(speaker, settings, hotkeys, history)
 
 
-def create_app(dry_run=False, cfg=None, services_factory=build_services):
+def create_app(dry_run=False, cfg=None, services_factory=build_services, networks=list_networks):
     from .config import load_config
 
     cfg = cfg or load_config()
@@ -103,8 +104,13 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
                 coro.close()        # đang tắt server
 
         state["svc"] = services_factory(cfg, emit, dry_run)
-        yield
-        state["svc"].close()
+        state["phone"] = PhoneAccess(cfg, app, networks)
+        try:
+            await state["phone"].open()
+            yield
+        finally:
+            await state["phone"].close()
+            state["svc"].close()
 
     app = FastAPI(lifespan=lifespan, title="StreamVoice")
 
@@ -147,6 +153,45 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
     def logout(authorization: str = Header(default="")):
         auth.logout(authorization.removeprefix("Bearer ").strip())
         return {"ok": True}
+
+    # ---- điện thoại -------------------------------------------------------------------
+    def is_local(conn):
+        """Yêu cầu đến từ chính máy tính này: qua 127.0.0.1, hoặc qua IP mạng của chính nó."""
+        server = conn.scope.get("server")
+        return is_loopback(client_of(conn)) or bool(server and server[0] == client_of(conn))
+
+    def require_local(request: Request):
+        if not is_local(request):
+            raise HTTPException(403, "Chỉ chỉnh được mục này trên máy tính đang chạy StreamVoice.")
+
+    local_only = [*authed, Depends(require_local)]
+
+    async def pin_changed(authorization):
+        """Đăng xuất mọi thiết bị khác, kể cả các trang đang mở."""
+        auth.revoke_others(keep=authorization.removeprefix("Bearer ").strip())
+        for ws in [w for w in hub.controls if not auth.valid(w.state.token)]:
+            hub.controls.discard(ws)
+            try:
+                await send(ws, {"type": "auth_failed"})
+                await ws.close(code=4401)
+            except Exception:
+                pass                # thiết bị đó vừa tự ngắt
+
+    @app.get("/api/phone", dependencies=local_only)
+    async def get_phone():
+        return await state["phone"].info()
+
+    @app.put("/api/phone", dependencies=local_only)
+    async def put_phone(body: PhoneBody, authorization: str = Header(default="")):
+        if await state["phone"].update(body.model_dump(exclude_unset=True)):
+            await pin_changed(authorization)
+        return await state["phone"].info()
+
+    @app.post("/api/phone/pin", dependencies=local_only)
+    async def change_pin(authorization: str = Header(default="")):
+        await state["phone"].change_pin()
+        await pin_changed(authorization)
+        return await state["phone"].info()
 
     # ---- trang web -------------------------------------------------------------
     @app.get("/")
@@ -250,8 +295,9 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
             await send(ws, {"type": "auth_failed"})
             await ws.close(code=4401)
             return
+        ws.state.token = token
         speaker = svc().speaker
-        await send(ws, {"type": "ready", "phrases": cfg["phrases"]})
+        await send(ws, {"type": "ready", "phrases": cfg["phrases"], "local": is_local(ws)})
         await send(ws, speaker.status())
         hub.controls.add(ws)
         try:

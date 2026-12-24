@@ -51,6 +51,10 @@ class PiperEngine:
     def default_reading(self, word):
         return self.pronouncer.reading(word) if self.pronouncer else ""
 
+    def caption_text(self, text):
+        """Chữ người dùng gõ, từ viết tắt được viết đầy đủ; số, từ tiếng Anh và mặt cười giữ nguyên."""
+        return self.abbreviations.caption(text)
+
     def spoken_text(self, text):
         """Câu người dùng gõ -> câu đưa cho Piper."""
         text = replace_links(text, LINK_VI if self.pronouncer else "link")      # trước tiên, khi link còn nguyên vẹn
@@ -79,14 +83,21 @@ class FakeEngine:
     sample_rate = 22050
     params = dict(VOICE_PRESETS["default"])
 
+    def __init__(self):
+        self.abbreviations = Abbreviations()
+
     def set_pronunciations(self, entries, english_words, abbreviations=()):
-        pass
+        self.abbreviations.update(abbreviations)
+
+    def caption_text(self, text):
+        return self.abbreviations.caption(text)
 
     def default_reading(self, word):
         return ""
 
     def synthesize(self, text, params=None):
         time.sleep(0.05)
+        text = strip_emoji(text)
         return np.zeros(int(self.sample_rate * 0.06 * len(text)), dtype=np.float32)
 
 

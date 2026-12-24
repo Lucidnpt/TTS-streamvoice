@@ -7,8 +7,8 @@
 <style>
   :root {
     color-scheme: dark;
-    --base: #1f2633; --panel: #283041; --line: #3a4559;
-    --text: #eef1f7; --muted: #9ba7bb; --ready: #6cc4a8; --live: #ff5c4d; --warn: #f2c14e;
+    --base: #23272d; --panel: #283041; --line: #3a4559;
+    --text: #eef1f7; --muted: #a6aebc; --ready: #5f98be; --live: #ffa04d; --warn: #d46442;
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -34,6 +34,7 @@
     border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
     color: var(--muted); padding: 10px 14px; white-space: nowrap;
   }
+  @media (min-width: 721px) { nav { justify-content: space-between; gap: 0; } nav button { padding: 10px 7px; font-size: 14px; } }
   nav button:hover { color: var(--text); border-color: transparent; }
   nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--ready); }
 
@@ -149,6 +150,15 @@
   #htable td.txt { min-width: 200px; overflow-wrap: anywhere; }
   #htable tr:last-child td { border-bottom: 0; }
   .st-done { color: var(--ready); } .st-cancelled, .st-failed { color: var(--live); } .st-queued, .st-speaking { color: var(--warn); }
+
+  /* ---- điện thoại ---- */
+  #phinfo { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+  #phinfo[hidden] { display: none; }
+  #phqr { width: 220px; height: 220px; border-radius: 8px; background: #fff; }
+  #phinfo ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+  #phdetail { display: grid; gap: 14px; }
+  #phpin { font: 600 26px Consolas, ui-monospace, monospace; letter-spacing: .12em; }
+  @media (max-width: 620px) { #phinfo { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body data-state="offline">
@@ -167,6 +177,7 @@
     <button role="tab" data-for="abbr-tab">Viết tắt</button>
     <button role="tab" data-for="caption-tab">Phụ đề</button>
     <button role="tab" data-for="obs-tab">OBS</button>
+    <button role="tab" data-for="phone-tab" hidden>Điện thoại</button>
     <button role="tab" data-for="history-tab">Lịch sử</button>
   </nav>
 
@@ -177,7 +188,7 @@
       <div class="row">
         <button id="speak">Nói</button>
         <button id="stop">Dừng</button>
-        <span class="hint">Enter để nói, Shift+Enter xuống dòng, Esc để dừng.</span>
+        <span class="hint">Enter để nói, Shift+Enter xuống dòng (nghỉ như dấu chấm), Esc để dừng.</span>
       </div>
       <p id="now" aria-live="polite"></p>
     </div>
@@ -244,7 +255,7 @@
   <section data-tab="reading-tab" hidden>
     <div>
       <label class="switch"><input type="checkbox" id="enwords"> Tự đọc từ tiếng Anh theo kiểu Việt hóa</label>
-      <p class="hint" style="margin-top:8px">Ví dụ "skill" đọc là "xì kiu". Chỉ áp dụng cho giọng tiếng Việt. Phụ đề luôn giữ nguyên chữ bạn gõ.</p>
+      <p class="hint" style="margin-top:8px">Ví dụ "skill" đọc là "xì kiu". Chỉ áp dụng cho giọng tiếng Việt. Phụ đề vẫn hiện từ tiếng Anh như bạn gõ.</p>
     </div>
     <div>
       <h2>Từ điển cách đọc</h2>
@@ -265,7 +276,7 @@
   <section data-tab="abbr-tab" hidden>
     <div>
       <h2>Từ viết tắt</h2>
-      <p class="hint" style="margin-bottom:10px">Khi gặp từ viết tắt, StreamVoice đọc nội dung đầy đủ, ví dụ "mn" đọc là "mọi người". Phụ đề vẫn giữ nguyên chữ bạn gõ. Không phân biệt chữ hoa, chữ thường.</p>
+      <p class="hint" style="margin-bottom:10px">Khi gặp từ viết tắt, StreamVoice đọc và hiện phụ đề bằng nội dung đầy đủ, ví dụ "mn" thành "mọi người". Không phân biệt chữ hoa, chữ thường.</p>
       <div id="alist"></div>
       <div class="row"><button id="aadd">+ Thêm từ viết tắt</button></div>
     </div>
@@ -325,10 +336,34 @@
     <div class="hint" style="display:grid; gap:6px; font-size:14px">
       <p>1. Trong OBS: Sources → <b>+</b> → <b>Browser</b>.</p>
       <p>2. Dán địa chỉ trên vào ô URL, đặt Width 1920, Height 1080.</p>
-      <p>3. Nếu OBS chạy trên máy khác, thay 127.0.0.1 bằng địa chỉ IP của máy này (cần đặt "host": "0.0.0.0" trong config.json).</p>
+      <p>3. Nếu OBS chạy trên máy khác, bật "Điều khiển từ điện thoại" ở tab Điện thoại, rồi thay 127.0.0.1 bằng địa chỉ IP ghi ở đó.</p>
       <p>Tham số nâng cao trên URL: <code>?hold=1000</code> (ms giữ phụ đề sau khi nói xong), <code>&amp;delay=200</code> (ms, nếu phụ đề hiện sớm hơn tiếng).</p>
       <p>Âm thanh: trong OBS thêm nguồn <b>Audio Input Capture</b> chọn thiết bị <b>CABLE Output</b>.</p>
     </div>
+  </section>
+
+  <!-- ============ ĐIỆN THOẠI (chỉ hiện trên máy chạy StreamVoice) ============ -->
+  <section data-tab="phone-tab" hidden>
+    <div>
+      <label class="switch"><input type="checkbox" id="phon"> Điều khiển từ điện thoại</label>
+      <p class="hint" id="phhint" style="margin-top:8px">Điện thoại phải dùng cùng mạng Wi-Fi với máy tính này. Tiếng vẫn phát từ máy tính. Khi bật, người cùng mạng xem được phụ đề, nhưng phải có mã PIN mới điều khiển được.</p>
+    </div>
+    <div class="warnbox" id="pherr" role="alert" hidden></div>
+    <div id="phinfo" hidden>
+      <img id="phqr" alt="Mã QR để mở trang điều khiển trên điện thoại">
+      <div id="phdetail">
+        <ol>
+          <li>Mở camera trên điện thoại và quét mã QR.</li>
+          <li>Hoặc mở địa chỉ dưới đây rồi nhập mã PIN.</li>
+        </ol>
+        <label class="field"><span>Địa chỉ</span><input id="phurl" readonly></label>
+        <div class="field"><span>Mã PIN</span>
+          <div class="row" style="margin-top:0"><span id="phpin"></span><button class="small" id="phnewpin">Đổi PIN</button></div>
+        </div>
+        <p class="hint">Mã QR chứa cả mã PIN: đừng để lộ khi đang stream màn hình. Nếu điện thoại không mở được trang, hãy cho phép StreamVoice (hoặc Python) qua Windows Firewall ở mạng Private.</p>
+      </div>
+    </div>
+    <label class="field" id="phnetbox"><span>Mạng dùng cho điện thoại</span><select id="phnet"></select></label>
   </section>
 
   <!-- ============ LỊCH SỬ ============ -->
@@ -361,7 +396,7 @@
   const $ = s => document.querySelector(s);
   const clone = o => JSON.parse(JSON.stringify(o));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  let ws, authFailed = false;
+  let ws, authFailed = false, isLocal = false;
   const store = {
     get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
@@ -371,7 +406,11 @@
   let token = store.get('sv_token');
   // App desktop mở trang với #pin=... để khỏi phải nhập PIN; PIN chỉ dùng một lần để đổi lấy token.
   let pin = new URLSearchParams(location.hash.slice(1)).get('pin') || '';
-  if (pin) history.replaceState(null, '', location.pathname + location.search);
+  if (pin) {
+    history.replaceState(null, '', location.pathname + location.search);
+    token = '';                        // vừa quét mã QR mới: đừng dùng phiên cũ có thể đã bị thu hồi
+  }
+  window.addEventListener('hashchange', () => { if (location.hash.startsWith('#pin=')) location.reload(); });
 
   function toast(msg, ok = false) {
     const t = $('#toast');
@@ -387,6 +426,7 @@
     store.set('sv_tab', id);
     if (id === 'caption-tab') fitStage();
     if (id === 'history-tab' && token) loadHistory();
+    if (id === 'phone-tab' && isLocal) loadPhone();
   }
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.for));
   showTab(document.querySelector(`section[data-tab="${store.get('sv_tab')}"]`) ? store.get('sv_tab') : 'control');
@@ -425,7 +465,7 @@
   }
 
   function handle(m) {
-    if (m.type === 'ready') { $('#gate').hidden = true; renderPhrases(m.phrases); loadSettings(); }
+    if (m.type === 'ready') { $('#gate').hidden = true; setLocal(m.local); renderPhrases(m.phrases); loadSettings(); }
     else if (m.type === 'status') {
       setState(m.state, m.pending);
       if (m.state === 'idle') $('#now').textContent = '';
@@ -915,6 +955,70 @@
     try { await api('DELETE', '/api/history'); toast('Đã xóa lịch sử.', true); } catch (e) { toast(e.message); }
     loadHistory();
   };
+
+  // ---------------- điện thoại ----------------
+  const phoneTab = document.querySelector('section[data-tab="phone-tab"]');
+
+  function setLocal(local) {
+    isLocal = !!local;
+    document.querySelector('nav [data-for="phone-tab"]').hidden = !isLocal;
+    if (phoneTab.hidden) return;
+    if (isLocal) loadPhone(); else showTab('control');
+  }
+
+  function renderPhone(p) {
+    $('#phon').checked = p.enabled;
+    $('#phon').disabled = p.fixed;
+    $('#pherr').hidden = !p.error;
+    $('#pherr').textContent = p.error;
+    $('#phinfo').hidden = !p.url;
+    if (p.url) {
+      $('#phqr').hidden = !p.qr;
+      if (p.qr) $('#phqr').src = p.qr;
+      $('#phurl').value = p.url;
+      $('#phpin').textContent = p.pin;
+    }
+    const nets = p.networks.map(n => el('option', { value: n.name, textContent: `${n.name} (${n.ip})${n.recommended ? '' : ' – VPN hoặc mạng ảo'}` }));
+    if (p.adapter && !p.networks.some(n => n.name === p.adapter)) nets.push(el('option', { value: p.adapter, textContent: `${p.adapter} (đang ngắt)` }));
+    if (document.activeElement !== $('#phnet')) {
+      $('#phnet').replaceChildren(el('option', { value: '', textContent: 'Tự chọn (nên dùng)' }), ...nets);
+      $('#phnet').value = p.adapter || '';
+    }
+    $('#phnetbox').hidden = p.fixed;
+    if (p.fixed) $('#phhint').textContent = 'Mục "host" trong config.json đang mở sẵn ra mạng nên công tắc này không có tác dụng. Đặt lại "host": "127.0.0.1" rồi chạy lại để dùng công tắc.';
+  }
+
+  async function phoneCall(method, path, body) {
+    const inputs = [$('#phon'), $('#phnet'), $('#phnewpin')];
+    phoneCall.busy = true;
+    inputs.forEach(i => { i.disabled = true; });
+    try { return await api(method, path, body); }
+    catch (e) { toast(e.message); return null; }
+    finally { phoneCall.busy = false; inputs.forEach(i => { i.disabled = false; }); }
+  }
+
+  async function loadPhone() {
+    if (phoneCall.busy || !token) return;
+    try {
+      const p = await api('GET', '/api/phone');
+      if (!phoneCall.busy) renderPhone(p);
+    } catch (e) { toast('Không tải được cài đặt điện thoại: ' + e.message); }
+  }
+  // Đổi Wi-Fi thì địa chỉ và mã QR đổi theo.
+  setInterval(() => { if (isLocal && !phoneTab.hidden && ws && ws.readyState === WebSocket.OPEN) loadPhone(); }, 10000);
+
+  async function changePhone(method, path, body) {
+    const p = await phoneCall(method, path, body);
+    if (p) renderPhone(p); else loadPhone();
+    return p;
+  }
+  $('#phon').onchange = e => changePhone('PUT', '/api/phone', { enabled: e.target.checked });
+  $('#phnet').onchange = e => { e.target.blur(); changePhone('PUT', '/api/phone', { adapter: e.target.value || null }); };
+  $('#phnewpin').onclick = async () => {
+    if (!confirm('Đổi mã PIN? Mọi thiết bị khác sẽ bị đăng xuất, và công cụ dùng header X-Pin phải nhập mã mới.')) return;
+    if (await changePhone('POST', '/api/phone/pin')) toast('Đã đổi mã PIN.', true);
+  };
+  $('#phurl').onfocus = e => e.target.select();
 
   connect();
 </script>

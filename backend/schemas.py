@@ -69,6 +69,12 @@ class Settings(BaseModel):
     voice: Optional[VoiceStyle] = None
 
 
+class PhoneBody(BaseModel):
+    """Trường nào không gửi thì giữ nguyên; adapter = null là tự chọn mạng."""
+    enabled: Optional[bool] = None
+    adapter: Optional[str] = Field(None, max_length=200)
+
+
 # ---- config.json -----------------------------------------------------------------------
 class AppConfig(BaseModel):
     """Toàn bộ config.json sau khi đã ghép giá trị mặc định. Khóa lạ được giữ nguyên (tương thích ngược)."""
@@ -77,6 +83,8 @@ class AppConfig(BaseModel):
     host: str = Field(..., min_length=1)
     port: int = Field(..., ge=1, le=65535)
     pin: str = Field(..., min_length=4, max_length=100)
+    phone_access: bool
+    phone_adapter: Optional[str] = None
     model_path: str
     output_device: Optional[Union[int, str]] = None
     speed: float = Field(..., gt=0.2, le=3)

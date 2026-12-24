@@ -3,10 +3,14 @@ import argparse
 import json
 import random
 import re
+import sys
 import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from backend.config import CONFIG_PATH  # noqa: E402
 
 SEEDS_EN = """Welcome to the stream, everyone.
 Thanks so much for stopping by today.
@@ -168,7 +172,7 @@ def main():
     args = ap.parse_args()
 
     lines = []
-    cfg = ROOT / "config.json"
+    cfg = CONFIG_PATH
     if cfg.exists():
         lines += [clean(p["text"]) for p in json.loads(cfg.read_text(encoding="utf-8")).get("phrases", [])]
     lines += SEEDS_VI if args.lang == "vi" else SEEDS_EN

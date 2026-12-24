@@ -1,11 +1,37 @@
-"""Đọc/ghi config.json; khóa nào thiếu thì dùng giá trị mặc định."""
+"""Đọc/ghi config.json; khóa nào thiếu thì dùng giá trị mặc định.
+
+Chương trình (ROOT) và dữ liệu người dùng (DATA_DIR) nằm riêng: bản cài đặt có thể không ghi được vào thư mục
+chương trình, và cập nhật không được làm mất cấu hình, lịch sử.
+"""
 import copy
 import json
+import logging
 import os
+import secrets
+import shutil
+import sqlite3
+import sys
+import threading
 from pathlib import Path
 
+log = logging.getLogger(__name__)
+
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = ROOT / "config.json"
+
+
+def data_dir():
+    """%APPDATA%\\StreamVoice trên Windows; đặt biến môi trường STREAMVOICE_HOME để dùng thư mục khác."""
+    if os.environ.get("STREAMVOICE_HOME"):
+        return Path(os.environ["STREAMVOICE_HOME"]).resolve()
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "StreamVoice"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "StreamVoice"
+
+
+DATA_DIR = data_dir()
+CONFIG_PATH = DATA_DIR / "config.json"
+OLD_DEFAULT_PIN = "1234"          # PIN mặc định của các bản trước: không được dùng khi mở ra mạng
+_file_lock = threading.Lock()     # đọc-sửa-ghi config.json phải trọn vẹn
 
 DEFAULT_PHRASES = [
     {"label": "Thanks!", "text": "Thank you so much for the follow!", "hotkey": "ctrl+alt+1"},
@@ -48,9 +74,11 @@ def voice_params(voice):
 
 
 DEFAULTS = {
-    "host": "127.0.0.1",          # đổi thành "0.0.0.0" nếu muốn mở control panel từ điện thoại
+    "host": "127.0.0.1",          # giữ nguyên; điện thoại dùng phone_access (xem lan.py)
     "port": 8765,
-    "pin": "1234",                # ĐỔI mã này nếu mở ra mạng LAN
+    "pin": None,                  # để trống: tự sinh 6 số ở lần chạy đầu
+    "phone_access": False,        # cho điện thoại trong cùng mạng Wi-Fi/LAN điều khiển
+    "phone_adapter": None,        # tên card mạng dùng cho điện thoại; null = tự chọn
     "model_path": "voices/streamvoice.onnx",   # giọng tự fine-tune của dự án
     "output_device": "CABLE Input",   # số thứ tự, một phần tên thiết bị, hoặc null = loa mặc định
     "speed": 1.0,                 # >1 nói nhanh hơn
@@ -84,6 +112,63 @@ def merge(base, extra):
     return base
 
 
+def new_pin():
+    while True:
+        pin = f"{secrets.randbelow(10 ** 6):06d}"
+        if len(set(pin)) > 2 and pin not in ("123456", "654321"):       # bỏ các mã quá dễ đoán
+            return pin
+
+
+def _import_old_data(names):
+    """Bản cũ để dữ liệu cạnh mã nguồn: chép sang DATA_DIR nếu bên đó chưa có. Bản gốc giữ nguyên."""
+    for name in names:
+        src, dst = ROOT / name, DATA_DIR / name
+        if dst.exists() or not src.is_file() or src.resolve() == dst.resolve():
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".tmp")
+        try:
+            if src.suffix == ".db":             # backup: gồm cả phần còn nằm trong file -wal
+                tmp.unlink(missing_ok=True)
+                a, b = sqlite3.connect(src), sqlite3.connect(tmp)
+                try:
+                    a.backup(b)
+                finally:
+                    a.close()
+                    b.close()
+            else:
+                shutil.copy2(src, tmp)
+            os.replace(tmp, dst)
+            log.info("Đã chép %s sang %s", src, dst)
+        except (OSError, sqlite3.Error) as exc:
+            log.warning("Không chép được %s sang %s: %s", src, dst, exc)
+
+
+def init_config(path=None):
+    """Chuẩn bị cho lần chạy đầu: tạo config.json (từ file mẫu) và PIN ngẫu nhiên. Đã có đủ thì không ghi gì."""
+    from .schemas import ConfigError
+
+    names = ["data/history.db", "logs/latency.csv"]
+    if path is None:
+        names.insert(0, "config.json")
+    path = Path(path) if path else CONFIG_PATH
+    try:
+        _import_old_data(names)
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            if isinstance(data, dict) and not data.get("pin"):
+                save_values(path, {"pin": new_pin()})
+            return
+        example = ROOT / "config.example.json"
+        data = json.loads(example.read_text(encoding="utf-8-sig")) if example.exists() else {}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_values(path, {**data, "pin": new_pin()})
+    except OSError as exc:
+        raise ConfigError(f"Không ghi được cấu hình ({path}): {exc}") from None
+    except ValueError:
+        pass                    # file hỏng: load_config báo lỗi rõ ràng hơn
+
+
 def load_config(path=None):
     """Đọc config.json, ghép với mặc định, kiểm tra kiểu và miền giá trị.
     Ném schemas.ConfigError (thông báo dễ đọc) nếu file sai, thay vì để lỗi xảy ra giữa buổi stream."""
@@ -101,11 +186,13 @@ def load_config(path=None):
         if not isinstance(data, dict):
             raise ConfigError(f"config.json phải là một object JSON ({path}).")
         merge(cfg, data)
+    if not cfg["pin"]:
+        cfg["pin"] = new_pin()              # chưa qua init_config: PIN tạm, không bao giờ dùng mã chung
     cfg = validate_config(cfg, path)
     cfg["config_path"] = str(path)
-    for key in ("model_path", "history_path"):
+    for key, base in (("model_path", ROOT), ("history_path", DATA_DIR)):
         if cfg.get(key) and not Path(cfg[key]).is_absolute():
-            cfg[key] = str(ROOT / cfg[key])
+            cfg[key] = str(base / cfg[key])
     return cfg
 
 
@@ -121,13 +208,17 @@ def check_model(cfg):
                           "hoặc chạy thử không cần giọng: python run.py --dry-run")
 
 
-def save_settings(path, updates):
-    """Ghi các khóa cài đặt vào file JSON gốc, giữ nguyên mọi khóa khác (vd. model_path tương đối)."""
+def save_values(path, values):
+    """Ghi các khóa trong values vào file JSON gốc, giữ nguyên mọi khóa khác (vd. model_path tương đối)."""
     path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    for key in SETTINGS_KEYS:
-        if key in updates:
-            data[key] = updates[key]
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    with _file_lock:
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+        data.update(values)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+
+
+def save_settings(path, updates):
+    """Như save_values, nhưng chỉ nhận các khóa chỉnh được từ giao diện cài đặt."""
+    save_values(path, {key: updates[key] for key in SETTINGS_KEYS if key in updates})

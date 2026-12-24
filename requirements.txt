@@ -1,6 +1,8 @@
 piper-tts>=1.8,<2
 sounddevice>=0.5,<0.6
 numpy>=2.2,<3
+psutil>=5.9,<8
+segno>=1.6,<2
 fastapi>=0.115,<0.163
 uvicorn[standard]>=0.54,<0.55
 keyboard>=0.13.5,<0.14

@@ -1,5 +1,7 @@
 import json
+import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -7,6 +9,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+os.environ["STREAMVOICE_HOME"] = tempfile.mkdtemp(prefix="streamvoice-test-")   # không đụng dữ liệu thật
 
 from backend.config import VOICE_PRESETS  # noqa: E402
 
@@ -25,6 +29,9 @@ class TinyEngine:
         if self.fail_on and self.fail_on in text:
             raise RuntimeError("boom")
         return np.zeros(8 * len(text), dtype=np.float32)
+
+    def caption_text(self, text):
+        return text
 
     def set_pronunciations(self, entries, english_words, abbreviations=()):
         self.pron = (list(entries), english_words, list(abbreviations))

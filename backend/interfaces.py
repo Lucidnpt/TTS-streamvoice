@@ -16,6 +16,9 @@ class TTSEngine(Protocol):
     def synthesize(self, text: str, params: Optional[dict] = None) -> np.ndarray:
         """Một đoạn văn bản -> âm thanh mono float32."""
 
+    def caption_text(self, text: str) -> str:
+        """Chữ hiện trên phụ đề cho đoạn văn bản đó."""
+
     def set_pronunciations(self, entries: Iterable[dict], english_words: bool,
                            abbreviations: Iterable[dict] = ()) -> None:
         """Cập nhật từ điển cách đọc và từ viết tắt (gọi được từ luồng khác)."""

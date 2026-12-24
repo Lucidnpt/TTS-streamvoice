@@ -9,12 +9,13 @@ Dự án gồm hai phần:
 
 ## Tính năng
 
-- Cửa sổ desktop, hoặc điều khiển bằng trình duyệt trên máy tính và điện thoại.
+- Cửa sổ desktop, hoặc điều khiển bằng trình duyệt trên máy tính.
+- Điều khiển từ điện thoại: bật một công tắc rồi quét mã QR.
 - Câu nói nhanh kèm phím tắt toàn cục, dùng được cả khi đang trong game.
 - Nút Dừng ngắt câu đang đọc và xóa hàng đợi.
 - Văn bản được chia theo câu; câu sau được tổng hợp trong lúc câu trước đang phát để giảm khoảng lặng.
 - Đọc được câu tiếng Việt lẫn từ tiếng Anh, có từ điển để tự chỉnh cách đọc.
-- Tự đọc đầy đủ từ viết tắt ("mn" thành "mọi người"), danh sách chỉnh được trong ứng dụng.
+- Tự đọc và hiện phụ đề đầy đủ từ viết tắt ("mn" thành "mọi người"), danh sách chỉnh được trong ứng dụng.
 - Bốn kiểu giọng có sẵn, hoặc tự chỉnh tốc độ, độ biến thiên, khoảng nghỉ và âm lượng.
 - Đọc số, giờ, ngày, tiền thành chữ và bỏ qua emoji.
 - Overlay phụ đề cho OBS: chỉnh cỡ chữ, font, màu, viền và vị trí, cập nhật ngay khi lưu.
@@ -57,11 +58,15 @@ Nếu chưa có hai file đó, có thể dùng tạm một giọng Piper có s�
 python -m piper.download_voices vi_VN-vais1000-medium --data-dir voices
 ```
 
-Tạo `config.json` từ file mẫu (file này chứa mã PIN và cài đặt riêng của máy nên không đưa lên Git):
+Lần chạy đầu, StreamVoice tự tạo `config.json` từ `config.example.json` kèm một mã PIN ngẫu nhiên 6 số. Cấu hình và dữ liệu nằm riêng với chương trình, trong `%APPDATA%\StreamVoice`:
 
-```powershell
-Copy-Item config.example.json config.json
-```
+| File | Nội dung |
+|---|---|
+| `config.json` | Cấu hình và mã PIN của máy này |
+| `data\history.db` | Lịch sử đọc |
+| `logs\latency.csv` | Số liệu độ trễ |
+
+Nếu dùng bản cũ có các file này trong thư mục dự án, chúng được chép sang ở lần chạy đầu và bản gốc được giữ nguyên; từ đó chỉ bản trong `%APPDATA%` được dùng. Đặt biến môi trường `STREAMVOICE_HOME` nếu muốn dùng thư mục khác.
 
 File mẫu đã trỏ tới giọng `streamvoice`. Kiểm tra hai mục sau cho đúng máy bạn (dùng giọng khác thì sửa `model_path`):
 
@@ -89,6 +94,17 @@ python -m backend.audio_out "CABLE Input"  # phát thử tiếng bíp
 python tools/01_test_piper.py --model voices/streamvoice.onnx --text "Xin chào các bạn."
 ```
 
+## Điều khiển từ điện thoại
+
+1. Trên máy tính, mở tab **Điện thoại** và bật **Điều khiển từ điện thoại**.
+2. Cho điện thoại vào cùng mạng Wi-Fi rồi quét mã QR, hoặc mở địa chỉ hiện ở đó và nhập PIN.
+
+- Mở được trên máy tính và điện thoại cùng lúc. Tiếng luôn phát từ máy tính.
+- StreamVoice chỉ mở cổng trên một mạng: tự chọn Wi-Fi hoặc mạng dây, không tự chọn VPN (Radmin, ZeroTier...). Muốn dùng mạng khác thì chọn trong tab này. Khi đổi Wi-Fi, địa chỉ được cập nhật sau tối đa 10 giây.
+- **Đổi PIN** đăng xuất mọi thiết bị khác. Tab này chỉ dùng được trên máy đang chạy StreamVoice.
+- Điện thoại không mở được trang: cho phép Python (hoặc StreamVoice) qua Windows Firewall ở mạng **Private**, và kiểm tra Wi-Fi không chặn các thiết bị thấy nhau (hay gặp ở mạng khách, trường học).
+- Kết nối là HTTP, không mã hóa. Không nên bật trên Wi-Fi công cộng.
+
 ## Kết nối với OBS
 
 1. **Âm thanh:** thêm nguồn **Audio Input Capture**, chọn **CABLE Output**.
@@ -105,13 +121,15 @@ Kiểu chữ chỉnh trong tab **Phụ đề** của ứng dụng. URL overlay n
 
 ## Cấu hình
 
-Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `config.json` rồi khởi động lại:
+Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `%APPDATA%\StreamVoice\config.json` rồi khởi động lại:
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `host` | `127.0.0.1` | Đổi thành `0.0.0.0` để điều khiển từ thiết bị khác trong mạng LAN |
+| `host` | `127.0.0.1` | Nên giữ nguyên. Đặt `0.0.0.0` sẽ mở trên mọi mạng, kể cả VPN, và công tắc điện thoại không còn tác dụng |
 | `port` | `8765` | Cổng server |
-| `pin` | `1234` | Mã PIN cho trang điều khiển và API (ít nhất 4 ký tự) |
+| `pin` | tự sinh 6 số | Mã PIN cho trang điều khiển và API (ít nhất 4 ký tự). Xem và đổi trong tab **Điện thoại** |
+| `phone_access` | `false` | Công tắc **Điều khiển từ điện thoại** |
+| `phone_adapter` | `null` | Tên card mạng dùng cho điện thoại; `null` là tự chọn |
 | `model_path` | `voices/streamvoice.onnx` | File giọng |
 | `output_device` | `CABLE Input` | Tên, một phần tên hoặc số thứ tự thiết bị; `null` là loa mặc định |
 | `speed` | `1.0` | Tốc độ đọc chung, nhân với tốc độ của kiểu giọng |
@@ -127,7 +145,7 @@ Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt v�
 
 Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.json`. Khi khởi động, `config.json` được kiểm tra kiểu và miền giá trị; nếu có mục sai, chương trình dừng và chỉ ra mục đó thay vì lỗi giữa buổi stream.
 
-> **Lưu ý:** StreamVoice không chạy nếu `host` mở ra mạng LAN (vd. `0.0.0.0`) mà `pin` vẫn là `1234`. Trang overlay không yêu cầu PIN nên ai trong mạng LAN cũng xem được phụ đề, nhưng overlay chỉ nhận phụ đề và kiểu chữ, không nhận trạng thái hay cài đặt.
+> **Lưu ý:** PIN `1234` của bản cũ bị thay bằng mã ngẫu nhiên khi bật điều khiển từ điện thoại; nếu tự mở bằng `host` mà PIN vẫn là `1234` thì StreamVoice không chạy. Trang overlay không yêu cầu PIN nên ai trong mạng LAN cũng xem được phụ đề, nhưng overlay chỉ nhận phụ đề và kiểu chữ, không nhận trạng thái hay cài đặt.
 
 Phím tắt mặc định: `Ctrl+Alt+1` đến `Ctrl+Alt+4` cho câu nói nhanh, `Ctrl+Alt+S` để dừng.
 
@@ -139,7 +157,7 @@ Mọi câu được đưa về cùng một độ lớn và chừa khoảng trố
 
 ### Số và ký hiệu
 
-Với giọng tiếng Việt, số được đọc thành chữ: "20k" là "hai mươi nghìn", "20h30" là "hai mươi giờ ba mươi phút", "50%" là "năm mươi phần trăm". Emoji và mặt cười như ":))" được bỏ qua, đường link đọc là "đường link", "TP. HCM" là "thành phố Hồ Chí Minh". Câu không có dấu kết được thêm dấu chấm để nghe không bị cụt. Phụ đề vẫn giữ nguyên chữ gốc.
+Với giọng tiếng Việt, số được đọc thành chữ: "20k" là "hai mươi nghìn", "20h30" là "hai mươi giờ ba mươi phút", "50%" là "năm mươi phần trăm". Emoji và mặt cười như ":)))", ":>>" không được đọc nhưng vẫn hiện trên phụ đề, đường link đọc là "đường link", "TP. HCM" là "thành phố Hồ Chí Minh". Câu không có dấu kết được thêm dấu chấm để nghe không bị cụt. Xuống dòng (Shift+Enter) được nghỉ như dấu chấm. Trên phụ đề, số và ký hiệu vẫn như bạn gõ.
 
 ### Từ tiếng Anh và cách đọc
 
@@ -151,7 +169,7 @@ Cách đọc được chọn theo thứ tự:
 2. Từ điển có sẵn `backend/loanwords_vi.txt`, khoảng 380 từ hay gặp khi stream.
 3. Tự chuyển từ phiên âm Anh sang âm tiết Việt gần nhất. Cách này kém tự nhiên hơn từ viết tay.
 
-Từ viết tắt có tab **Viết tắt** riêng và được đổi thành nội dung đầy đủ trước các bước trên.
+Từ viết tắt có tab **Viết tắt** riêng và được đổi thành nội dung đầy đủ trước các bước trên. Phụ đề cũng hiện nội dung đầy đủ.
 
 Xem một câu được chuyển thành gì (không tính từ viết tắt và từ điển của bạn):
 
@@ -170,6 +188,8 @@ python -m backend.pronounce "Bạn có skill tốt đấy"
 | GET | `/api/status` | Đang đọc hay rảnh, số câu đang chờ |
 | GET | `/api/reading?word=skill` | Cách đọc mặc định của một từ |
 | GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, kiểu giọng, cách đọc, từ viết tắt. PUT chỉ đổi các trường được gửi |
+| GET, PUT | `/api/phone` | Điều khiển từ điện thoại: `{"enabled": true, "adapter": null}`. Chỉ gọi được từ chính máy tính |
+| POST | `/api/phone/pin` | Đổi PIN, đăng xuất thiết bị khác. Chỉ gọi được từ chính máy tính |
 | GET | `/api/history?limit=100` | Các lần đọc gần nhất |
 | DELETE | `/api/history` | Xóa lịch sử |
 | GET | `/api/stats?hours=24` | Thống kê: số lần đọc theo trạng thái và nguồn, độ trễ p50/p95 |

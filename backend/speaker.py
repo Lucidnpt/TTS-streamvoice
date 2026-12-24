@@ -26,6 +26,7 @@ from .text_utils import normalize, split_segments
 
 log = logging.getLogger(__name__)
 
+SILENT_CAPTION_S = 1.5         # đoạn chỉ có mặt cười, emoji: không có tiếng, phụ đề hiện chừng này
 LOG_FIELDS = ["time", "job", "seg", "chars", "audio_s", "synth_ms", "queue_ms", "start_ms", "device_ms"]
 
 
@@ -131,9 +132,10 @@ class Speaker:
                 if gen != self._gen:
                     break
                 t_start = time.perf_counter()
-                audio, error = None, None
+                audio, error, caption = None, None, text
                 try:
                     params = job["params"] or self.engine.params
+                    caption = self.engine.caption_text(text)
                     audio = self.engine.synthesize(text, params)
                     if idx < len(segments) - 1 and len(audio):          # nghỉ giữa các câu
                         pause = np.zeros(int(self.engine.sample_rate * params["pause_ms"] / 1000), np.float32)
@@ -142,7 +144,7 @@ class Speaker:
                     error = exc
                     job["error"] = f"{type(exc).__name__}: {exc}"
                     log.exception("Lỗi tổng hợp job %s", job["id"])
-                item = {"gen": gen, "job": job, "seg": idx, "text": text, "audio": audio,
+                item = {"gen": gen, "job": job, "seg": idx, "text": text, "caption": caption, "audio": audio,
                         "last": error is not None or idx == len(segments) - 1,
                         "t_synth_start": t_start, "t_synth_done": time.perf_counter()}
                 if error is not None:
@@ -176,7 +178,7 @@ class Speaker:
                     job["t_start"] = t_play
                     job["synth_ms"] = round((item["t_synth_done"] - item["t_synth_start"]) * 1000)
                     self._notify("started", job)
-                self.emit({"type": "caption", "text": item["text"], "job": job["id"],
+                self.emit({"type": "caption", "text": item["caption"], "job": job["id"],
                            "seg": item["seg"], "duration": round(len(audio) / rate, 2)})
                 with self._lock:
                     if gen != self._gen:
@@ -193,6 +195,12 @@ class Speaker:
                     if job.pop("playing", None) and finished:
                         job["audio_s"] += len(audio) / rate
                 self._log(item, len(audio) / rate, t_play)
+            elif audio is not None:                   # chỉ có mặt cười: hiện phụ đề, không phát gì
+                self.emit({"type": "caption", "text": item["caption"], "job": job["id"],
+                           "seg": item["seg"], "duration": SILENT_CAPTION_S})
+                end = time.perf_counter() + SILENT_CAPTION_S
+                while gen == self._gen and time.perf_counter() < end:
+                    time.sleep(0.02)
             if item["last"]:
                 self._finish_job(gen, job)
 

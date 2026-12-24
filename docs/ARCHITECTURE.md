@@ -27,7 +27,7 @@ Tài liệu gồm: yêu cầu → kiến trúc tổng thể → sơ đồ UML �
 | N1 | Độ trễ thấp từ lúc gửi tới lúc nghe thấy | Model nạp sẵn và chạy khởi động; luồng âm thanh mở sẵn; chia câu; tổng hợp song song với phát |
 | N2 | Dừng gần như tức thì | Biến đếm thế hệ, kiểm tra sau mỗi khối âm thanh 30 ms |
 | N3 | Chạy offline, không cần GPU | Piper (ONNX Runtime) chạy trên CPU |
-| N4 | Không ai khác trong mạng LAN điều khiển được | PIN → token phiên, khóa khi dò PIN, không cho chạy trên LAN với PIN mặc định |
+| N4 | Không ai khác trong mạng LAN điều khiển được | Mặc định chỉ nghe ở máy cục bộ; PIN ngẫu nhiên → token phiên, khóa khi dò PIN |
 | N5 | Lỗi cấu hình phát hiện lúc khởi động, không phải giữa buổi stream | `config.json` được kiểm tra bằng Pydantic khi nạp |
 | N6 | Dễ thay thế engine TTS hay thiết bị phát; test được không cần phần cứng | Giao diện `TTSEngine` / `AudioSink`; engine và sink giả |
 
@@ -90,11 +90,12 @@ flowchart TB
 | `backend/speaker.py` | nghiệp vụ | Hàng đợi, luồng tổng hợp, luồng phát, dừng; phát sự kiện vòng đời job |
 | `backend/history.py` | nghiệp vụ | Ghi lịch sử từ sự kiện job vào SQLite; truy vấn và thống kê |
 | `backend/hotkeys.py` | nghiệp vụ | Đăng ký phím tắt toàn cục |
+| `backend/lan.py` | nghiệp vụ | Điều khiển từ điện thoại: chọn card mạng, mở/đóng cổng nghe thứ hai, đổi PIN, mã QR |
 | `backend/interfaces.py` | hợp đồng | Giao diện `TTSEngine`, `AudioSink` |
 | `backend/tts_engine.py` | hạ tầng | Piper: tạo văn bản để đọc (viết tắt, Việt hóa từ tiếng Anh, số), tổng hợp, chuẩn hóa độ lớn |
 | `backend/pronounce.py`, `spoken.py`, `text_utils.py` | hạ tầng | Xử lý văn bản tiếng Việt |
 | `backend/audio_out.py` | hạ tầng | Mở và phát ra thiết bị âm thanh, ngắt được |
-| `backend/config.py` | hạ tầng | Giá trị mặc định, đọc/ghi `config.json` |
+| `backend/config.py` | hạ tầng | Giá trị mặc định, đọc/ghi `config.json`; thư mục dữ liệu, lần chạy đầu, chép dữ liệu từ bản cũ |
 
 ---
 
@@ -261,8 +262,10 @@ flowchart LR
         APP["StreamVoice<br/>python run.py<br/>FastAPI :8765"]
         CABLE["VB-CABLE"]
         OBS["OBS Studio"]
-        FILES[("config.json<br/>data/history.db<br/>logs/latency.csv<br/>voices/*.onnx")]
+        FILES[("%APPDATA%/StreamVoice<br/>config.json<br/>data/history.db<br/>logs/latency.csv")]
+        VOICES[("voices/*.onnx")]
         APP --- FILES
+        APP --- VOICES
         APP -- "âm thanh" --> CABLE -- "Audio Input Capture" --> OBS
         APP -- "ws /ws/overlay" --> OBS
     end
@@ -307,6 +310,16 @@ Câu đầu tiên được tổng hợp và phát ngay, không chờ cả đoạ
 
 Overlay chạy trong OBS, không đăng nhập, nên chỉ nhận `caption`, `caption_clear`, `overlay_style`. Trạng thái, lỗi và danh sách câu nói nhanh chỉ gửi tới trang điều khiển đã đăng nhập.
 
+### D9. Cổng nghe thứ hai cho điện thoại
+
+Server chính luôn nghe ở `127.0.0.1`. Khi bật công tắc, `LanListener` mở thêm một `uvicorn.Server` cho cùng app ASGI, trong cùng event loop, gắn vào IP của một card mạng. So với đổi `host` thành `0.0.0.0` rồi khởi động lại: cửa sổ app và OBS không bị ngắt, và các mạng VPN không bị mở theo. Hai server phải chung event loop vì `Hub` gửi sự kiện tới WebSocket của cả hai.
+
+Cấu hình lưu tên card thay vì IP. Cứ 10 giây `PhoneAccess` so địa chỉ hiện tại với địa chỉ đang nghe và gắn lại nếu khác. Lỗi (không có mạng, cổng bận) hiện trong giao diện, không làm dừng app.
+
+### D10. Tách dữ liệu người dùng khỏi chương trình
+
+Cấu hình, lịch sử và log nằm trong `%APPDATA%\StreamVoice`, vì thư mục cài đặt có thể không ghi được và bị thay khi cập nhật. `init_config()` tạo cấu hình và PIN ở lần chạy đầu, đồng thời chép dữ liệu của bản cũ sang mà không xóa bản gốc.
+
 ---
 
 ## 5. Bảo mật
@@ -316,7 +329,12 @@ Overlay chạy trong OBS, không đăng nhập, nên chỉ nhận `caption`, `ca
 | Người khác trong mạng LAN điều khiển máy đọc | Mọi API trừ `/api/login` cần token phiên hoặc `X-Pin`. WebSocket điều khiển chỉ nhận token |
 | Dò PIN | Sai 5 lần trong 60 giây → khóa địa chỉ đó 60 giây (HTTP 429, áp dụng cho cả đăng nhập lẫn `X-Pin`). So sánh PIN bằng `secrets.compare_digest` |
 | PIN lộ từ trình duyệt | Trình duyệt chỉ lưu token ngẫu nhiên 192 bit (hết hạn sau 12 giờ không dùng, thu hồi được bằng nút Thoát), không lưu PIN |
-| Mở ra mạng LAN với PIN mặc định | `run.py` không cho chạy khi `host` không phải máy cục bộ mà `pin` vẫn là `1234` |
+| Mở ra mạng với PIN ai cũng biết | PIN sinh ngẫu nhiên cho từng máy. PIN `1234` của bản cũ bị thay khi bật điều khiển từ điện thoại; `run.py` không chạy nếu tự mở bằng `host` với PIN này |
+| Lộ ra mạng VPN | Chỉ gắn vào một card mạng; không tự chọn card VPN hay máy ảo |
+| Điện thoại đã đăng nhập đọc PIN hoặc đổi cấu hình mạng | `/api/phone*` chỉ nhận yêu cầu từ chính máy tính |
+| Thiết bị lạ còn phiên cũ | Đổi PIN thu hồi mọi phiên khác và ngắt WebSocket của chúng ngay |
+| PIN trong mã QR | Nằm sau dấu `#` nên không được gửi trong URL tới server; trang xóa nó khỏi thanh địa chỉ |
+| Nghe lén trên mạng (giới hạn đã biết) | Kết nối là HTTP, chưa mã hóa: chỉ nên dùng trong mạng tin cậy |
 | Overlay lộ thông tin | Overlay chỉ nhận sự kiện hiển thị (D8) |
 | Chèn CSS qua tên font | Pydantic: mẫu regex chặn `;{}<>"` |
 | Dữ liệu vào quá lớn | Giới hạn độ dài cho mọi trường văn bản và số phần tử danh sách |
@@ -337,6 +355,7 @@ pytest
 | `tests/test_speaker.py` | Vòng đời job, thứ tự phát, Dừng, hàng đợi đầy, lỗi tổng hợp không làm chết luồng, thông số nghe thử, ghi lịch sử |
 | `tests/test_config_auth_settings.py` | Ghép và kiểm tra `config.json`; đăng nhập, token, khóa khi dò PIN; `SettingsService` (lưu, áp dụng, báo trùng); thống kê |
 | `tests/test_api.py` | Tích hợp đầu cuối qua HTTP/WebSocket ở chế độ `--dry-run`: xác thực, `X-Pin`, khóa, đăng xuất, lịch sử, cài đặt, tách kênh overlay |
+| `tests/test_phone.py` | Lần chạy đầu, PIN ngẫu nhiên, chép dữ liệu cũ; chọn mạng, mở/đóng cổng thật, đổi IP, quyền chỉ trên máy tính, đổi PIN |
 
 GitHub Actions chạy toàn bộ test trên Windows và Ubuntu, Python 3.10 và 3.12, mỗi lần push.
 

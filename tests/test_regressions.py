@@ -58,7 +58,8 @@ def test_latency_log_is_still_written(tmp_path):
         sp.close()
 
 
-def test_silent_job_does_not_stay_queued_in_history(tmp_path):
+def test_silent_job_does_not_stay_queued_in_history(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.speaker.SILENT_CAPTION_S", 0)
     class Silent(TinyEngine):
         def synthesize(self, text, params=None):
             return np.zeros(0, dtype=np.float32)
@@ -226,7 +227,8 @@ def test_missing_voice_file_has_readable_error(tmp_path):
 
 
 def test_example_config_is_valid():
-    assert load_config(ROOT / "config.example.json")["pin"] == "1234"
+    cfg = load_config(ROOT / "config.example.json")
+    assert cfg["pin"] != "1234" and len(cfg["pin"]) == 6 and not cfg["phone_access"]
 
 
 def test_requirements_are_ascii():

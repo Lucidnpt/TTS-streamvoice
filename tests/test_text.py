@@ -8,7 +8,7 @@ from backend.text_utils import normalize, split_segments
 
 # ---- text_utils ----------------------------------------------------------------------
 def test_normalize_strips_control_chars_and_truncates():
-    assert normalize("a\x00b\n\n  c") == "a b c"
+    assert normalize("a\x00b\n\n  c") == "a b\nc"
     assert normalize("x" * 500, 10) == "x" * 10
 
 

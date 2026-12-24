@@ -3,5 +3,7 @@
 fastapi>=0.115,<0.163
 uvicorn[standard]>=0.54,<0.55
 numpy>=2.2,<3
+psutil>=5.9,<8
+segno>=1.6,<2
 httpx
 pytest

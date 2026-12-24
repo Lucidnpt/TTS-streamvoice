@@ -14,7 +14,7 @@ import webbrowser
 import uvicorn
 
 from backend.app import create_app
-from backend.config import check_model, load_config
+from backend.config import OLD_DEFAULT_PIN, check_model, init_config, load_config
 from backend.schemas import ConfigError
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -71,6 +71,7 @@ def main():
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
 
     try:
+        init_config(args.config)
         cfg = load_config(args.config)
         if not args.dry_run:
             check_model(cfg)
@@ -78,12 +79,15 @@ def main():
         raise SystemExit(str(exc))
     shown = "127.0.0.1" if cfg["host"] in ("0.0.0.0", "") else cfg["host"]
     base = f"http://{shown}:{cfg['port']}"
-    if cfg["host"] not in LOCAL_HOSTS and cfg["pin"] == "1234":
+    if cfg["host"] not in LOCAL_HOSTS and cfg["pin"] == OLD_DEFAULT_PIN:
         # Mở ra mạng LAN với PIN mặc định = ai trong mạng cũng điều khiển được máy đọc: không cho chạy.
         raise SystemExit('Đang mở ra mạng LAN ("host": "%s") nhưng PIN vẫn là 1234. '
-                         'Hãy đổi "pin" trong config.json rồi chạy lại.' % cfg["host"])
+                         'Hãy đổi "pin" trong %s rồi chạy lại.' % (cfg["host"], cfg["config_path"]))
     print(f"Control panel : {base}/control")
     print(f"Overlay (OBS) : {base}/overlay")
+    print(f"Cấu hình      : {cfg['config_path']}")
+    if args.web:
+        print(f"Mã PIN        : {cfg['pin']}")      # cửa sổ app tự đăng nhập; trình duyệt thì phải nhập
 
     app = create_app(args.dry_run, cfg)
     if args.web:

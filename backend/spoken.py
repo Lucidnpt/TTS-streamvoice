@@ -1,27 +1,13 @@
 """Đổi những thứ khó đọc thành lời: emoji, số, giờ, ngày, tiền, đơn vị; thêm dấu kết câu."""
 import re
-import unicodedata
 
-from .text_utils import LINK, TITLES
+from .text_utils import LINK, TITLES, strip_emoji  # noqa: F401  (strip_emoji: dùng qua module này)
 
 _DIGITS = "không một hai ba bốn năm sáu bảy tám chín".split()
 _SCALES = ("", " nghìn", " triệu", " tỷ")
 
-_FACE = re.compile(r"(?<!\w)(?:[:=;]['-]?[()DPpvV]+|\^_*\^|<3|[xX]D+)(?!\w)|[:=;]['-]?[()]{2,}")
 _DOTS = re.compile(r"(?:\.{2,}|…+)(?![.…])\s*(?=\S)")
 _REPEAT = re.compile(r"([!?])[!?]+")
-
-
-def strip_emoji(text):
-    """Bỏ emoji và mặt cười gõ bằng dấu, nếu không giọng đọc sẽ đọc tên của chúng."""
-    text = _FACE.sub(" ", text)
-    keep = []
-    for c in text:
-        cat, code = unicodedata.category(c), ord(c)
-        emoji = (cat == "So" and c not in "°©®™") or 0x1F000 <= code <= 0x1FFFF or c in "\u200d\u20e3\ufe0e\ufe0f"
-        keep.append(" " if emoji else c)
-    text = " ".join("".join(keep).split())
-    return re.sub(r"\s+(?=[.,!?])", "", text)
 
 
 def replace_links(text, word):

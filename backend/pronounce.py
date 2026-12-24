@@ -9,6 +9,8 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from .text_utils import LINK
+
 # Vần tiếng Việt đã bỏ dấu (ă, â -> a; ê -> e; ô, ơ -> o; ư -> u).
 _RIMES = set("""
 a ac ach ai am an ang anh ao ap at au ay
@@ -211,6 +213,23 @@ class Abbreviations:
             return text
         text = unicodedata.normalize("NFC", text)
         return pattern.sub(lambda m: table[_key(m.group())], text)
+
+    def caption(self, text):
+        """Như apply(), dành cho phụ đề: giữ chữ hoa đầu ("Mn ơi" -> "Mọi người ơi") và không đụng vào đường link."""
+        table, pattern = self._state
+        if not pattern:
+            return text
+
+        def one(m):
+            full = table[_key(m.group())]
+            return full[:1].upper() + full[1:] if m.group()[0].isupper() else full
+
+        out, pos = [], 0
+        text = unicodedata.normalize("NFC", text)
+        for link in LINK.finditer(text):
+            out += [pattern.sub(one, text[pos:link.start()]), link.group()]
+            pos = link.end()
+        return "".join(out) + pattern.sub(one, text[pos:])
 
 
 class Pronouncer:

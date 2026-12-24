@@ -67,6 +67,11 @@ class AuthManager:
             self._sessions[token] = time.monotonic() + self.ttl_s
             return True
 
+    def revoke_others(self, keep=""):
+        """Thu hồi mọi phiên trừ keep (dùng khi đổi PIN)."""
+        with self._lock:
+            self._sessions = {t: exp for t, exp in self._sessions.items() if t == keep}
+
     def logout(self, token):
         with self._lock:
             self._sessions.pop(token, None)
