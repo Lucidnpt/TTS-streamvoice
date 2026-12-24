@@ -10,25 +10,37 @@ import sys
 import threading
 import time
 import webbrowser
+from urllib.parse import urlencode
 
 import uvicorn
 
 from backend.app import create_app
-from backend.config import OLD_DEFAULT_PIN, check_model, init_config, load_config
+from backend.config import OLD_DEFAULT_PIN, check_model, init_config, load_config, save_values
 from backend.schemas import ConfigError
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+WINDOW_COLORS = {"dark": "#23272d", "light": "#f3f5f8"}      # như --base trong control.html, để lúc mở không nháy màu
 
 
 class DesktopApi:
     """Hàm JavaScript gọi được qua window.pywebview.api trong cửa sổ app."""
+
+    def __init__(self, config_path):
+        self._config_path = config_path
+
+    def set_theme(self, theme):
+        if theme in WINDOW_COLORS:
+            try:
+                save_values(self._config_path, {"theme": theme})
+            except (OSError, ValueError) as exc:
+                logging.warning("Không lưu được giao diện sáng/tối: %s", exc)
 
     def open_url(self, url):
         if str(url).startswith(("http://127.0.0.1", "http://localhost")):
             webbrowser.open(url)
 
 
-def run_desktop(server, local_base, pin):
+def run_desktop(server, local_base, cfg):
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     while not server.started:
@@ -36,7 +48,7 @@ def run_desktop(server, local_base, pin):
             raise SystemExit("Server không khởi động được (xem lỗi phía trên).")
         time.sleep(0.05)
 
-    url = f"{local_base}/control#pin={pin}"
+    url = f"{local_base}/control#" + urlencode({"pin": cfg["pin"], "theme": cfg["theme"]})
     try:
         import webview
     except ImportError:
@@ -48,7 +60,7 @@ def run_desktop(server, local_base, pin):
             pass
     else:
         webview.create_window("StreamVoice", url, width=920, height=780, min_size=(640, 520),
-                              js_api=DesktopApi(), background_color="#1f2633")
+                              js_api=DesktopApi(cfg["config_path"]), background_color=WINDOW_COLORS[cfg["theme"]])
         webview.start()            # chặn tới khi đóng cửa sổ
 
     server.should_exit = True
@@ -94,7 +106,7 @@ def main():
         uvicorn.run(app, host=cfg["host"], port=cfg["port"], log_level="warning")
         return
     server = uvicorn.Server(uvicorn.Config(app, host=cfg["host"], port=cfg["port"], log_level="warning"))
-    run_desktop(server, base, cfg["pin"])
+    run_desktop(server, base, cfg)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ Dự án gồm hai phần:
 - Tự đọc và hiện phụ đề đầy đủ từ viết tắt ("mn" thành "mọi người"), danh sách chỉnh được trong ứng dụng.
 - Bốn kiểu giọng có sẵn, hoặc tự chỉnh tốc độ, độ biến thiên, khoảng nghỉ và âm lượng.
 - Đọc số, giờ, ngày, tiền thành chữ và bỏ qua emoji.
+- Giao diện sáng và tối, đổi bằng nút ở góc trên bên phải.
 - Overlay phụ đề cho OBS: chỉnh cỡ chữ, font, màu, viền và vị trí, cập nhật ngay khi lưu.
 - Ghi độ trễ từng câu vào `logs/latency.csv`, và lưu lịch sử mọi lần đọc (SQLite) kèm thống kê trong tab **Lịch sử**.
 
@@ -138,6 +139,7 @@ Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt v�
 | `log_latency` | `true` | Ghi `logs/latency.csv` |
 | `history_path` | `data/history.db` | File lịch sử đọc (SQLite); `null` để tắt |
 | `history_days` | `null` | Xóa lịch sử cũ hơn số ngày này mỗi lần khởi động; `null` là giữ mãi |
+| `theme` | `dark` | Giao diện cửa sổ app: `dark` hoặc `light`. Trình duyệt và điện thoại nhớ lựa chọn riêng |
 | `english_words` | `true` | Đọc từ tiếng Anh theo kiểu Việt hóa (chỉ với giọng tiếng Việt) |
 | `voice` | kiểu `default` | Kiểu giọng (`default`, `stable`, `slow`, `expressive`) và thông số tự chỉnh |
 | `abbreviations` | 17 từ hay gặp | Từ viết tắt: `[{"word": "mn", "full": "mọi người"}]` |

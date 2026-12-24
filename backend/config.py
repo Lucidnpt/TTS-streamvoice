@@ -87,6 +87,7 @@ DEFAULTS = {
     "log_latency": True,          # ghi logs/latency.csv để làm số liệu cho báo cáo
     "history_path": "data/history.db",   # lịch sử mọi lần đọc (SQLite); null = tắt
     "history_days": None,         # xóa lịch sử cũ hơn số ngày này khi khởi động; null = giữ mãi
+    "theme": "dark",              # giao diện cửa sổ app: "dark" | "light"
     "phrases": DEFAULT_PHRASES,
     "stop_hotkey": DEFAULT_STOP_HOTKEY,
     "hotkeys_enabled": True,

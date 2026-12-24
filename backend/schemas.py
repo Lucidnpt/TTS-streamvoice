@@ -91,6 +91,7 @@ class AppConfig(BaseModel):
     max_chars: int = Field(..., ge=10, le=5000)
     max_queue: int = Field(..., ge=1, le=100)
     log_latency: bool
+    theme: Literal["dark", "light"] = "dark"
     history_path: Optional[str] = None
     history_days: Optional[int] = Field(None, ge=1, le=36500)
     phrases: List[Phrase] = Field(..., max_length=50)

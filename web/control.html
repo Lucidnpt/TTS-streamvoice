@@ -3,13 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#23272d">
 <title>StreamVoice</title>
+<script>
+  // Chạy trước khi vẽ trang để không nháy màu. App desktop truyền giao diện đã lưu qua #theme=...
+  (() => {
+    let t = new URLSearchParams(location.hash.slice(1)).get('theme');
+    try { t = t || localStorage.getItem('sv_theme'); } catch {}
+    document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
+  })();
+</script>
 <style>
   :root {
     color-scheme: dark;
     --base: #23272d; --panel: #283041; --line: #3a4559;
     --text: #eef1f7; --muted: #a6aebc; --ready: #5f98be; --live: #ffa04d; --warn: #d46442;
+    --on-ready: #12201b; --row: #232b3a;
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --base: #f3f5f8; --panel: #ffffff; --line: #b9c3d0;
+    --text: #1c2430; --muted: #566173; --ready: #2a6a96; --live: #a84e06; --warn: #b3361a;
+    --on-ready: #ffffff; --row: #e9edf3;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--base); color: var(--text); }
@@ -23,6 +39,9 @@
   section[data-tab][hidden] { display: none; }
 
   #status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  #theme { display: grid; place-items: center; padding: 6px 8px; }
+  #theme svg { width: 16px; height: 16px; display: block; }
+  :root[data-theme="light"] #theme .sun, :root:not([data-theme="light"]) #theme .moon { display: none; }
   #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
   body[data-state="idle"] #dot { background: var(--ready); }
   body[data-state="speaking"] #dot { background: var(--live); animation: pulse 1s ease-in-out infinite; }
@@ -53,7 +72,7 @@
   }
   button:hover { border-color: var(--muted); }
   button:disabled { opacity: .5; cursor: default; }
-  button.primary, #speak { background: var(--ready); border-color: var(--ready); color: #12201b; }
+  button.primary, #speak { background: var(--ready); border-color: var(--ready); color: var(--on-ready); }
   button.danger, #stop { border-color: var(--live); color: var(--live); }
   button.small { padding: 6px 10px; font-size: 13px; }
   #now { min-height: 1.4em; margin-top: 10px; color: var(--muted); }
@@ -74,11 +93,11 @@
     background: var(--muted); transition: transform .15s;
   }
   .switch input:checked { background: var(--ready); border-color: var(--ready); }
-  .switch input:checked::after { transform: translateX(18px); background: #12201b; }
+  .switch input:checked::after { transform: translateX(18px); background: var(--on-ready); }
   #plist { display: grid; gap: 10px; }
   .prow {
     display: grid; grid-template-columns: 140px 1fr 210px auto; gap: 8px; align-items: center;
-    padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #232b3a;
+    padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--row);
   }
   .prow .ops { display: flex; gap: 4px; }
   .hk { display: flex; gap: 4px; }
@@ -116,7 +135,7 @@
   .seg button { border-radius: 0; flex: 1; font-weight: 500; }
   .seg button:first-child { border-radius: 8px 0 0 8px; }
   .seg button:last-child { border-radius: 0 8px 8px 0; }
-  .seg button[aria-pressed="true"] { background: var(--ready); border-color: var(--ready); color: #12201b; }
+  .seg button[aria-pressed="true"] { background: var(--ready); border-color: var(--ready); color: var(--on-ready); }
   .stage {
     position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; border: 1px solid var(--line);
     background: repeating-conic-gradient(#3a4252 0% 25%, #2c3341 0% 50%) 0 0 / 32px 32px;
@@ -166,6 +185,10 @@
   <header>
     <h1>StreamVoice</h1>
     <div id="status"><span id="dot"></span><span id="label">Mất kết nối</span><span id="pending" class="hint"></span>
+      <button class="small" id="theme" type="button">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+      </button>
       <button class="small" id="logout" title="Đăng xuất khỏi thiết bị này">Thoát</button></div>
   </header>
 
@@ -418,6 +441,22 @@
     clearTimeout(toast.id);
     toast.id = setTimeout(() => { t.hidden = true; }, 4000);
   }
+
+  // ---------------- giao diện sáng / tối ----------------
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--base').trim();
+    $('#theme').title = t === 'light' ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng';
+    $('#theme').setAttribute('aria-label', $('#theme').title);
+  }
+  setTheme(document.documentElement.dataset.theme);
+  $('#theme').onclick = () => {
+    const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    setTheme(t);
+    store.set('sv_theme', t);
+    // Cửa sổ app không giữ localStorage sau khi đóng nên lưu vào config.json.
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.set_theme) window.pywebview.api.set_theme(t);
+  };
 
   // ---------------- tab ----------------
   function showTab(id) {
