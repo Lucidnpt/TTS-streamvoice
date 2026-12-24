@@ -33,10 +33,97 @@
   "stop_hotkey": "ctrl+alt+s",
   "hotkeys_enabled": true,
   "overlay": {
-    "font_size": 44,
+    "font_size": 72,
     "font_family": "Comic Sans MS",
-    "color": "#001eff",
-    "outline_color": "#ffffff",
+    "color": "#4dbbff",
+    "outline_color": "#000000",
     "position": "bottom"
+  },
+  "english_words": true,
+  "pronunciations": [],
+  "abbreviations": [
+    {
+      "word": "ko",
+      "full": "không"
+    },
+    {
+      "word": "đc",
+      "full": "được"
+    },
+    {
+      "word": "dc",
+      "full": "được"
+    },
+    {
+      "word": "mn",
+      "full": "mọi người"
+    },
+    {
+      "word": "mng",
+      "full": "mọi người"
+    },
+    {
+      "word": "ae",
+      "full": "anh em"
+    },
+    {
+      "word": "ace",
+      "full": "anh chị em"
+    },
+    {
+      "word": "mk",
+      "full": "mình"
+    },
+    {
+      "word": "cx",
+      "full": "cũng"
+    },
+    {
+      "word": "vs",
+      "full": "với"
+    },
+    {
+      "word": "trc",
+      "full": "trước"
+    },
+    {
+      "word": "ntn",
+      "full": "như thế nào"
+    },
+    {
+      "word": "nma",
+      "full": "nhưng mà"
+    },
+    {
+      "word": "hnay",
+      "full": "hôm nay"
+    },
+    {
+      "word": "tks",
+      "full": "cảm ơn"
+    },
+    {
+      "word": "sn",
+      "full": "sinh nhật"
+    },
+    {
+      "word": "kb",
+      "full": "kết bạn"
+    },
+    {
+      "word": "ib",
+      "full": "inbox"
+    }
+  ],
+  "voice": {
+    "preset": "default",
+    "fine_tune": false,
+    "custom": {
+      "speed": 1.0,
+      "noise_scale": 0.667,
+      "noise_w": 0.8,
+      "pause_ms": 200,
+      "loudness": -16.0
+    }
   }
 }

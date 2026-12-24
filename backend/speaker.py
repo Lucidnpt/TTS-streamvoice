@@ -10,6 +10,8 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
+
 from .text_utils import normalize, split_segments
 
 LOG_FIELDS = ["time", "job", "seg", "chars", "audio_s", "synth_ms", "queue_ms", "start_ms", "device_ms"]
@@ -37,13 +39,14 @@ class Speaker:
             n = self._active
         return {"type": "status", "state": "speaking" if n else "idle", "pending": n}
 
-    def submit(self, text):
-        """Trả (True, job_id) hoặc (False, 'empty' | 'queue_full')."""
+    def submit(self, text, params=None):
+        """Trả (True, job_id) hoặc (False, 'empty' | 'queue_full'). params: thông số giọng riêng cho câu này."""
         text = normalize(text, self.max_chars)
         if not text:
             return False, "empty"
         with self._lock:
-            job = {"id": next(self._ids), "text": text, "gen": self._gen, "t_submit": time.perf_counter()}
+            job = {"id": next(self._ids), "text": text, "gen": self._gen, "t_submit": time.perf_counter(),
+                   "params": params}
             try:
                 self._jobs.put_nowait(job)
             except queue.Full:
@@ -90,7 +93,11 @@ class Speaker:
                 t_start = time.perf_counter()
                 audio, error = None, None
                 try:
-                    audio = self.engine.synthesize(text)
+                    params = job["params"] or self.engine.params
+                    audio = self.engine.synthesize(text, params)
+                    if idx < len(segments) - 1 and len(audio):          # nghỉ giữa các câu
+                        pause = np.zeros(int(self.engine.sample_rate * params["pause_ms"] / 1000), np.float32)
+                        audio = np.concatenate([audio, pause])
                 except Exception as exc:                      # không để một lỗi làm chết luồng
                     error = exc
                 item = {"gen": gen, "job": job["id"], "seg": idx, "text": text, "audio": audio,

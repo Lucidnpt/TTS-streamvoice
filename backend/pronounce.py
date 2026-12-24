@@ -262,10 +262,12 @@ class Pronouncer:
             self._cache[low] = ipa_to_vi(self._ipa(low)) or word
         return self._cache[low]
 
-    def apply(self, text):
+    def apply(self, text, accents_from=None):
+        """accents_from: câu gốc để xét có gõ dấu hay không, khi `text` đã được đổi số thành chữ."""
         table, pattern, enabled = self._state
         text = unicodedata.normalize("NFC", text).replace("\u00d0", "Đ").replace("’", "'")   # Ð kiểu cũ trông giống Đ
-        accented = any(_split_marks(w)[1] for w in _WORD.findall(text))
+        accented = any(_split_marks(w)[1] for w in _WORD.findall(
+            text if accents_from is None else accents_from))
 
         # Mỗi phần: [loại, chữ]; loại 'fixed' đã xong, 'en' cần đổi cách đọc, còn lại giữ nguyên.
         parts = []

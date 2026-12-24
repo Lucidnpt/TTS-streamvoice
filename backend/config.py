@@ -30,6 +30,23 @@ DEFAULT_ABBREVIATIONS = [{"word": w, "full": f} for w, f in (
     ("tks", "cảm ơn"), ("sn", "sinh nhật"), ("kb", "kết bạn"), ("ib", "inbox"),
 )]
 
+# Thông số giọng: speed (>1 nhanh hơn), noise_scale (biến thiên của giọng), noise_w (biến thiên của nhịp đọc),
+# pause_ms (nghỉ giữa các câu), loudness (độ lớn trung bình, dBFS).
+VOICE_PRESETS = {
+    "default": {"speed": 1.0, "noise_scale": 0.667, "noise_w": 0.8, "pause_ms": 200, "loudness": -16.0},
+    "stable": {"speed": 1.0, "noise_scale": 0.25, "noise_w": 0.35, "pause_ms": 200, "loudness": -16.0},
+    "slow": {"speed": 0.72, "noise_scale": 0.25, "noise_w": 0.35, "pause_ms": 350, "loudness": -16.0},
+    "expressive": {"speed": 1.0, "noise_scale": 0.8, "noise_w": 1.0, "pause_ms": 200, "loudness": -16.0},
+}
+DEFAULT_VOICE = {"preset": "default", "fine_tune": False, "custom": VOICE_PRESETS["default"]}
+
+
+def voice_params(voice):
+    """Thông số đang có hiệu lực: tự chỉnh nếu bật fine_tune, không thì theo kiểu giọng đã chọn."""
+    base = VOICE_PRESETS.get(voice.get("preset"), VOICE_PRESETS["default"])
+    return {**base, **(voice.get("custom") or {})} if voice.get("fine_tune") else dict(base)
+
+
 DEFAULTS = {
     "host": "127.0.0.1",          # đổi thành "0.0.0.0" nếu muốn mở control panel từ điện thoại
     "port": 8765,
@@ -47,11 +64,12 @@ DEFAULTS = {
     "english_words": True,        # giọng tiếng Việt: Việt hóa từ tiếng Anh
     "pronunciations": [],         # từ điển: [{"word": "...", "reading": "..."}], reading trống = cách đọc mặc định
     "abbreviations": DEFAULT_ABBREVIATIONS,   # từ viết tắt: [{"word": "mn", "full": "mọi người"}]
+    "voice": DEFAULT_VOICE,       # kiểu giọng và thông số tự chỉnh
 }
 
 # Các khóa người dùng chỉnh được từ giao diện cài đặt.
 SETTINGS_KEYS = ("phrases", "stop_hotkey", "hotkeys_enabled", "overlay", "english_words", "pronunciations",
-                 "abbreviations")
+                 "abbreviations", "voice")
 
 
 def load_config(path=None):

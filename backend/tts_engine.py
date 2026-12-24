@@ -3,7 +3,25 @@ import time
 
 import numpy as np
 
+from .config import VOICE_PRESETS
 from .pronounce import Abbreviations, Pronouncer
+from .spoken import end_sentence, expand_numbers, expand_units, strip_emoji, tidy_punctuation
+
+PEAK = 0.89     # -1 dBFS: chừa khoảng trống để không vỡ tiếng
+
+
+def level(audio, loudness):
+    """Đưa câu về cùng độ lớn (RMS của phần có tiếng, dBFS), không để đỉnh vượt PEAK."""
+    frame = 512
+    n = len(audio) // frame * frame
+    if not n:
+        return audio
+    rms = np.sqrt((audio[:n].reshape(-1, frame) ** 2).mean(axis=1))
+    voiced = rms[rms > rms.max() * 0.05]
+    if not len(voiced) or not rms.max():
+        return audio
+    gain = 10 ** (loudness / 20) / np.sqrt((voiced ** 2).mean())
+    return audio * np.float32(min(gain, PEAK / np.abs(audio).max()))
 
 
 class PiperEngine:
@@ -15,14 +33,12 @@ class PiperEngine:
         t0 = time.perf_counter()
         self.voice = PiperVoice.load(model_path)
         self.sample_rate = self.voice.config.sample_rate
-        length_scale = None
-        if speed != 1.0:
-            length_scale = self.voice.config.length_scale / speed
-        self.syn_config = SynthesisConfig(length_scale=length_scale)
+        self._config_class, self._speed = SynthesisConfig, speed      # speed trong config.json nhân với speed của kiểu giọng
+        self.params = dict(VOICE_PRESETS["default"])
         self.abbreviations = Abbreviations()
         # Chỉ giọng tiếng Việt mới cần xử lý từ tiếng Anh lẫn trong câu.
         self.pronouncer = Pronouncer() if self.voice.config.espeak_voice.split("-")[0] == "vi" else None
-        list(self.voice.synthesize("Warm up.", self.syn_config))   # khởi động ONNX Runtime
+        list(self.voice.synthesize("Warm up."))   # khởi động ONNX Runtime
         self.load_seconds = time.perf_counter() - t0
 
     def set_pronunciations(self, entries, english_words, abbreviations=()):
@@ -33,18 +49,31 @@ class PiperEngine:
     def default_reading(self, word):
         return self.pronouncer.reading(word) if self.pronouncer else ""
 
-    def synthesize(self, text):
+    def spoken_text(self, text):
+        """Câu người dùng gõ -> câu đưa cho Piper."""
+        text = tidy_punctuation(strip_emoji(text))
         text = self.abbreviations.apply(text)       # trước, để cụm đầy đủ có từ tiếng Anh vẫn được Việt hóa
         if self.pronouncer:
-            text = self.pronouncer.apply(text)
-        chunks = [c.audio_float_array for c in self.voice.synthesize(text, self.syn_config)]
-        return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+            text = expand_numbers(self.pronouncer.apply(expand_units(text), accents_from=text))
+        return end_sentence(text)
+
+    def synthesize(self, text, params=None):
+        p = params or self.params
+        text = self.spoken_text(text)
+        if not text:
+            return np.zeros(0, dtype=np.float32)
+        # normalize_audio của Piper kéo từng câu lên đỉnh tối đa nên câu to câu nhỏ; dùng level() thay thế.
+        config = self._config_class(length_scale=self.voice.config.length_scale / (self._speed * p["speed"]),
+                                    noise_scale=p["noise_scale"], noise_w_scale=p["noise_w"], normalize_audio=False)
+        chunks = [c.audio_float_array for c in self.voice.synthesize(text, config)]
+        return level(np.concatenate(chunks), p["loudness"]) if chunks else np.zeros(0, dtype=np.float32)
 
 
 class FakeEngine:
     """Sinh im lặng, độ dài tỉ lệ số ký tự (~60 ms/ký tự) để thử toàn bộ luồng."""
 
     sample_rate = 22050
+    params = dict(VOICE_PRESETS["default"])
 
     def set_pronunciations(self, entries, english_words, abbreviations=()):
         pass
@@ -52,7 +81,7 @@ class FakeEngine:
     def default_reading(self, word):
         return ""
 
-    def synthesize(self, text):
+    def synthesize(self, text, params=None):
         time.sleep(0.05)
         return np.zeros(int(self.sample_rate * 0.06 * len(text)), dtype=np.float32)
 

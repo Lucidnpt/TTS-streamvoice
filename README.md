@@ -15,6 +15,8 @@ Dự án gồm hai phần:
 - Văn bản được chia theo câu; câu sau được tổng hợp trong lúc câu trước đang phát để giảm khoảng lặng.
 - Đọc được câu tiếng Việt lẫn từ tiếng Anh, có từ điển để tự chỉnh cách đọc.
 - Tự đọc đầy đủ từ viết tắt ("mn" thành "mọi người"), danh sách chỉnh được trong ứng dụng.
+- Bốn kiểu giọng có sẵn, hoặc tự chỉnh tốc độ, độ biến thiên, khoảng nghỉ và âm lượng.
+- Đọc số, giờ, ngày, tiền thành chữ và bỏ qua emoji.
 - Overlay phụ đề cho OBS: chỉnh cỡ chữ, font, màu, viền và vị trí, cập nhật ngay khi lưu.
 - Ghi độ trễ từng câu vào `logs/latency.csv`.
 
@@ -93,7 +95,7 @@ Kiểu chữ chỉnh trong tab **Phụ đề** của ứng dụng. URL overlay n
 
 ## Cấu hình
 
-Câu nói nhanh, phím tắt, cách đọc, từ viết tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `config.json` rồi khởi động lại:
+Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt và kiểu phụ đề chỉnh được trong ứng dụng. Các mục còn lại sửa trong `config.json` rồi khởi động lại:
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -102,11 +104,12 @@ Câu nói nhanh, phím tắt, cách đọc, từ viết tắt và kiểu phụ �
 | `pin` | `1234` | Mã PIN cho trang điều khiển và API |
 | `model_path` | `voices/en_US-lessac-medium.onnx` | File giọng |
 | `output_device` | `CABLE Input` | Tên, một phần tên hoặc số thứ tự thiết bị; `null` là loa mặc định |
-| `speed` | `1.0` | Tốc độ đọc, lớn hơn 1 là nhanh hơn |
+| `speed` | `1.0` | Tốc độ đọc chung, nhân với tốc độ của kiểu giọng |
 | `max_chars` | `400` | Số ký tự tối đa mỗi lần đọc, phần thừa bị cắt |
 | `max_queue` | `5` | Số câu tối đa trong hàng đợi |
 | `log_latency` | `true` | Ghi `logs/latency.csv` |
 | `english_words` | `true` | Đọc từ tiếng Anh theo kiểu Việt hóa (chỉ với giọng tiếng Việt) |
+| `voice` | kiểu `default` | Kiểu giọng (`default`, `stable`, `slow`, `expressive`) và thông số tự chỉnh |
 | `abbreviations` | 18 từ hay gặp | Từ viết tắt: `[{"word": "mn", "full": "mọi người"}]` |
 | `pronunciations` | `[]` | Từ điển cách đọc: `[{"word": "animation", "reading": "a ni mây sần"}]` |
 
@@ -115,6 +118,16 @@ Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.js
 > **Lưu ý:** hãy đổi `pin` trước khi đặt `host` thành `0.0.0.0`. Trang overlay không yêu cầu PIN, nên ai trong mạng LAN cũng xem được phụ đề.
 
 Phím tắt mặc định: `Ctrl+Alt+1` đến `Ctrl+Alt+4` cho câu nói nhanh, `Ctrl+Alt+S` để dừng.
+
+### Kiểu giọng
+
+Tab **Giọng nói** có bốn kiểu: Mặc định, Ổn định, Chậm rãi và Biểu cảm. Đánh dấu **Fine tune** để tự chỉnh từng thông số. Nút **Nghe thử** dùng được trước khi lưu.
+
+Mọi câu được đưa về cùng một độ lớn và chừa khoảng trống 1 dB ở đỉnh.
+
+### Số và ký hiệu
+
+Với giọng tiếng Việt, số được đọc thành chữ: "20k" là "hai mươi nghìn", "20h30" là "hai mươi giờ ba mươi phút", "50%" là "năm mươi phần trăm". Emoji và mặt cười như ":))" được bỏ qua. Câu không có dấu kết được thêm dấu chấm để nghe không bị cụt. Phụ đề vẫn giữ nguyên chữ gốc.
 
 ### Từ tiếng Anh và cách đọc
 
@@ -141,7 +154,7 @@ python -m backend.pronounce "Bạn có skill tốt đấy"
 | POST | `/api/speak` | `{"text": "..."}` |
 | POST | `/api/stop` | Không có |
 | GET | `/api/reading?word=skill` | Cách đọc mặc định của một từ |
-| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, cách đọc, từ viết tắt |
+| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, kiểu giọng, cách đọc, từ viết tắt |
 
 Mọi yêu cầu cần header `X-Pin`.
 
@@ -198,7 +211,7 @@ Không có GPU phù hợp thì dùng `tools/finetune_piper.ipynb` trên Google C
 | Checkpoint đã lưu | Epoch 436, `val_mel` 0,3905 |
 | Tốc độ đọc | RTF khoảng 0,04; có câu đầu tiên sau khoảng 0,12 giây (đo một lần trên máy phát triển, chưa tính độ trễ thiết bị phát) |
 
-Dữ liệu huấn luyện không có chữ số và từ mượn, nên hãy viết số thành chữ, ví dụ "hai mươi" thay cho "20".
+Dữ liệu huấn luyện không có chữ số và từ mượn, nên ứng dụng tự đổi số thành chữ và Việt hóa từ tiếng Anh trước khi đọc.
 
 ## Cấu trúc thư mục
 
@@ -213,6 +226,7 @@ backend/
   hotkeys.py               phím tắt toàn cục
   text_utils.py            chuẩn hóa và chia câu
   pronounce.py             cách đọc từ tiếng Anh và từ điển
+  spoken.py                đọc số, đơn vị, bỏ emoji
   loanwords_vi.txt         cách đọc có sẵn của từ tiếng Anh hay gặp
   config.py                đọc và ghi cấu hình
 web/

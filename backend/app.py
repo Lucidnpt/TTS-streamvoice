@@ -8,12 +8,12 @@ from typing import List, Literal, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from . import hotkeys as hk
 from .audio_out import NullSink, SoundDeviceSink
-from .config import (DEFAULT_ABBREVIATIONS, DEFAULT_OVERLAY, DEFAULT_PHRASES, DEFAULT_STOP_HOTKEY, ROOT, SETTINGS_KEYS,
-                     load_config, save_settings)
+from .config import (DEFAULT_ABBREVIATIONS, DEFAULT_OVERLAY, DEFAULT_PHRASES, DEFAULT_STOP_HOTKEY, DEFAULT_VOICE, ROOT,
+                     SETTINGS_KEYS, VOICE_PRESETS, load_config, save_settings, voice_params)
 from .speaker import Speaker
 from .tts_engine import FakeEngine, PiperEngine
 
@@ -52,6 +52,20 @@ class OverlayStyle(BaseModel):
     position: Literal["top", "bottom"] = "bottom"
 
 
+class VoiceParams(BaseModel):
+    speed: float = Field(1.0, ge=0.5, le=2.0)
+    noise_scale: float = Field(0.667, ge=0, le=1.2)
+    noise_w: float = Field(0.8, ge=0, le=1.5)
+    pause_ms: int = Field(200, ge=0, le=1500)
+    loudness: float = Field(-16.0, ge=-30, le=-10)
+
+
+class VoiceStyle(BaseModel):
+    preset: Literal[tuple(VOICE_PRESETS)] = "default"
+    fine_tune: bool = False
+    custom: VoiceParams = Field(default_factory=VoiceParams)
+
+
 class Settings(BaseModel):
     phrases: List[Phrase] = Field(default_factory=list, max_length=50)
     stop_hotkey: str = Field("", max_length=60)
@@ -61,6 +75,7 @@ class Settings(BaseModel):
     english_words: Optional[bool] = None
     pronunciations: Optional[List[Pronunciation]] = Field(None, max_length=500)
     abbreviations: Optional[List[Abbreviation]] = Field(None, max_length=500)
+    voice: Optional[VoiceStyle] = None
 
 
 def clean_words(entries, tab):
@@ -124,6 +139,7 @@ def create_app(dry_run=False, cfg=None):
             engine.set_pronunciations(cfg["pronunciations"], cfg["english_words"], cfg["abbreviations"])
             sink = SoundDeviceSink(cfg["output_device"])
             print(f"Đã nạp model trong {engine.load_seconds:.1f}s, sample rate {engine.sample_rate} Hz")
+        engine.params = voice_params(cfg["voice"])
         log_path = ROOT / "logs" / "latency.csv" if cfg["log_latency"] else None
         box["speaker"] = Speaker(engine, sink, emit, cfg["max_queue"], cfg["max_chars"], log_path)
         box["hotkeys"] = hk.HotkeyManager(box["speaker"])
@@ -176,7 +192,8 @@ def create_app(dry_run=False, cfg=None):
         return {**current_settings(), "hotkeys_available": box["hotkeys"].available,
                 "defaults": {"phrases": DEFAULT_PHRASES, "stop_hotkey": DEFAULT_STOP_HOTKEY,
                              "overlay": DEFAULT_OVERLAY, "english_words": True, "pronunciations": [],
-                             "abbreviations": DEFAULT_ABBREVIATIONS}}
+                             "abbreviations": DEFAULT_ABBREVIATIONS, "voice": DEFAULT_VOICE},
+                "voice_presets": VOICE_PRESETS}
 
     @app.get("/api/reading")
     def get_reading(word: str = Query(max_length=60), x_pin: str = Header(default="")):
@@ -188,7 +205,7 @@ def create_app(dry_run=False, cfg=None):
     async def put_settings(body: Settings, x_pin: str = Header(default="")):
         check_pin(x_pin)
         data = body.model_dump()
-        for key in ("english_words", "pronunciations", "abbreviations"):
+        for key in ("english_words", "pronunciations", "abbreviations", "voice"):
             if data[key] is None:
                 data[key] = cfg[key]
         for p in data["phrases"]:
@@ -221,6 +238,7 @@ def create_app(dry_run=False, cfg=None):
         save_settings(cfg["config_path"], data)
         cfg.update(data)
         box["speaker"].engine.set_pronunciations(cfg["pronunciations"], cfg["english_words"], cfg["abbreviations"])
+        box["speaker"].engine.params = voice_params(cfg["voice"])
         errors = box["hotkeys"].apply(cfg["phrases"], cfg["stop_hotkey"], cfg["hotkeys_enabled"])
         await hub.broadcast({"type": "phrases", "phrases": cfg["phrases"]})
         await hub.broadcast({"type": "overlay_style", **cfg["overlay"]})
@@ -263,7 +281,15 @@ def create_app(dry_run=False, cfg=None):
                 except ValueError:
                     continue
                 if msg.get("type") == "speak":
-                    ok, info = speaker.submit(str(msg.get("text", "")))
+                    params = None
+                    if msg.get("voice") is not None:        # nghe thử kiểu giọng chưa lưu
+                        try:
+                            params = voice_params(VoiceStyle.model_validate(msg["voice"]).model_dump())
+                        except ValidationError:
+                            await ws.send_text(json.dumps({"type": "error", "message": "Thông số giọng không hợp lệ."},
+                                                          ensure_ascii=False))
+                            continue
+                    ok, info = speaker.submit(str(msg.get("text", "")), params)
                     if not ok:
                         err = {"type": "error", "message": MESSAGES[info]}
                         await ws.send_text(json.dumps(err, ensure_ascii=False))
