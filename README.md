@@ -49,16 +49,24 @@ pip install -r requirements.txt
 
 ### Thêm giọng đọc
 
-File giọng không nằm trong repo. Mỗi giọng gồm hai file đi đôi, `.onnx` và `.onnx.json`, đặt trong `voices/`. Để tải một giọng Piper có sẵn:
+Giọng chính của dự án là `streamvoice`, giọng tiếng Việt tự fine-tune (xem [Giọng `streamvoice` hiện tại](#giọng-streamvoice-hiện-tại)). File giọng không nằm trong repo: chép `streamvoice.onnx` và `streamvoice.onnx.json` vào `voices/`.
+
+Nếu chưa có hai file đó, có thể dùng tạm một giọng Piper có sẵn, cũng là cách để so sánh với giọng `streamvoice`:
 
 ```powershell
 python -m piper.download_voices vi_VN-vais1000-medium --data-dir voices
 ```
 
-Sau đó sửa hai mục trong `config.json`:
+Tạo `config.json` từ file mẫu (file này chứa mã PIN và cài đặt riêng của máy nên không đưa lên Git):
+
+```powershell
+Copy-Item config.example.json config.json
+```
+
+File mẫu đã trỏ tới giọng `streamvoice`. Kiểm tra hai mục sau cho đúng máy bạn (dùng giọng khác thì sửa `model_path`):
 
 ```json
-"model_path": "voices/vi_VN-vais1000-medium.onnx",
+"model_path": "voices/streamvoice.onnx",
 "output_device": "CABLE Input"
 ```
 
@@ -78,7 +86,7 @@ Kiểm tra thiết bị phát và giọng:
 ```powershell
 python -m backend.audio_out                # liệt kê thiết bị phát
 python -m backend.audio_out "CABLE Input"  # phát thử tiếng bíp
-python tools/01_test_piper.py --model voices/vi_VN-vais1000-medium.onnx --text "Xin chào các bạn."
+python tools/01_test_piper.py --model voices/streamvoice.onnx --text "Xin chào các bạn."
 ```
 
 ## Kết nối với OBS
@@ -104,16 +112,17 @@ Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt v�
 | `host` | `127.0.0.1` | Đổi thành `0.0.0.0` để điều khiển từ thiết bị khác trong mạng LAN |
 | `port` | `8765` | Cổng server |
 | `pin` | `1234` | Mã PIN cho trang điều khiển và API (ít nhất 4 ký tự) |
-| `model_path` | `voices/en_US-lessac-medium.onnx` | File giọng |
+| `model_path` | `voices/streamvoice.onnx` | File giọng |
 | `output_device` | `CABLE Input` | Tên, một phần tên hoặc số thứ tự thiết bị; `null` là loa mặc định |
 | `speed` | `1.0` | Tốc độ đọc chung, nhân với tốc độ của kiểu giọng |
 | `max_chars` | `400` | Số ký tự tối đa mỗi lần đọc, phần thừa bị cắt |
 | `max_queue` | `5` | Số câu tối đa trong hàng đợi |
 | `log_latency` | `true` | Ghi `logs/latency.csv` |
 | `history_path` | `data/history.db` | File lịch sử đọc (SQLite); `null` để tắt |
+| `history_days` | `null` | Xóa lịch sử cũ hơn số ngày này mỗi lần khởi động; `null` là giữ mãi |
 | `english_words` | `true` | Đọc từ tiếng Anh theo kiểu Việt hóa (chỉ với giọng tiếng Việt) |
 | `voice` | kiểu `default` | Kiểu giọng (`default`, `stable`, `slow`, `expressive`) và thông số tự chỉnh |
-| `abbreviations` | 18 từ hay gặp | Từ viết tắt: `[{"word": "mn", "full": "mọi người"}]` |
+| `abbreviations` | 17 từ hay gặp | Từ viết tắt: `[{"word": "mn", "full": "mọi người"}]` |
 | `pronunciations` | `[]` | Từ điển cách đọc: `[{"word": "animation", "reading": "a ni mây sần"}]` |
 
 Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.json`. Khi khởi động, `config.json` được kiểm tra kiểu và miền giá trị; nếu có mục sai, chương trình dừng và chỉ ra mục đó thay vì lỗi giữa buổi stream.
@@ -130,7 +139,7 @@ Mọi câu được đưa về cùng một độ lớn và chừa khoảng trố
 
 ### Số và ký hiệu
 
-Với giọng tiếng Việt, số được đọc thành chữ: "20k" là "hai mươi nghìn", "20h30" là "hai mươi giờ ba mươi phút", "50%" là "năm mươi phần trăm". Emoji và mặt cười như ":))" được bỏ qua. Câu không có dấu kết được thêm dấu chấm để nghe không bị cụt. Phụ đề vẫn giữ nguyên chữ gốc.
+Với giọng tiếng Việt, số được đọc thành chữ: "20k" là "hai mươi nghìn", "20h30" là "hai mươi giờ ba mươi phút", "50%" là "năm mươi phần trăm". Emoji và mặt cười như ":))" được bỏ qua, đường link đọc là "đường link", "TP. HCM" là "thành phố Hồ Chí Minh". Câu không có dấu kết được thêm dấu chấm để nghe không bị cụt. Phụ đề vẫn giữ nguyên chữ gốc.
 
 ### Từ tiếng Anh và cách đọc
 
@@ -160,8 +169,9 @@ python -m backend.pronounce "Bạn có skill tốt đấy"
 | POST | `/api/stop` | Không có |
 | GET | `/api/status` | Đang đọc hay rảnh, số câu đang chờ |
 | GET | `/api/reading?word=skill` | Cách đọc mặc định của một từ |
-| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, kiểu giọng, cách đọc, từ viết tắt |
+| GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, kiểu giọng, cách đọc, từ viết tắt. PUT chỉ đổi các trường được gửi |
 | GET | `/api/history?limit=100` | Các lần đọc gần nhất |
+| DELETE | `/api/history` | Xóa lịch sử |
 | GET | `/api/stats?hours=24` | Thống kê: số lần đọc theo trạng thái và nguồn, độ trễ p50/p95 |
 
 Mọi yêu cầu (trừ `/api/login`) cần một trong hai header:
@@ -230,7 +240,7 @@ Dữ liệu huấn luyện không có chữ số và từ mượn, nên ứng d�
 
 ```
 run.py                     điểm khởi chạy
-config.json                cấu hình
+config.example.json        cấu hình mẫu, chép thành config.json
 backend/
   app.py                   tầng API (FastAPI) và nơi lắp ráp các thành phần
   auth.py                  đăng nhập bằng PIN, token phiên, khóa khi dò PIN
@@ -284,7 +294,7 @@ GitHub Actions chạy lại toàn bộ test mỗi lần push (`.github/workflows
 |---|---|
 | Không tìm thấy thiết bị phát | Chạy `python -m backend.audio_out` rồi sửa `output_device` |
 | Không mở được thiết bị phát | Chọn số thứ tự của dòng MME, tắt "Allow applications to take exclusive control" trong Sound settings |
-| Lỗi khi nạp giọng | Kiểm tra `model_path` và file `.onnx.json` nằm cạnh file `.onnx` |
+| "Không tìm thấy file giọng" | Kiểm tra `model_path` và file `.onnx.json` nằm cạnh file `.onnx` |
 | "config.json không hợp lệ" khi khởi động | Sửa mục được nêu trong thông báo; xóa mục đó để dùng giá trị mặc định |
 | "Nhập sai PIN quá nhiều lần" | Đợi 1 phút rồi nhập lại |
 | Phụ đề hiện sớm hơn tiếng | Thêm `?delay=200` vào URL overlay |

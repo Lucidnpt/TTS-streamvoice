@@ -337,6 +337,7 @@
     <div class="row" style="margin-top:0">
       <span class="hint">Thống kê 24 giờ gần nhất. "Bắt đầu đọc" là thời gian từ lúc gửi lệnh tới lúc tiếng bắt đầu phát.</span>
       <button class="small" id="hrefresh">Làm mới</button>
+      <button class="small" id="hclear">Xóa lịch sử</button>
     </div>
     <div class="tablewrap">
       <table id="htable">
@@ -400,8 +401,9 @@
   function showGate(err = '') { $('#gate').hidden = false; $('#gateerr').textContent = err; $('#pin').focus(); }
 
   function send(m) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
-    else toast('Chưa kết nối tới StreamVoice.');
+    if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(m)); return true; }
+    toast('Chưa kết nối tới StreamVoice.');
+    return false;
   }
 
   function renderPhrases(list) {
@@ -431,7 +433,7 @@
     }
     else if (m.type === 'caption') $('#now').textContent = 'Đang nói: ' + m.text;
     else if (m.type === 'caption_clear') $('#now').textContent = '';
-    else if (m.type === 'error') toast(m.message);
+    else if (m.type === 'error') { toast(m.message); if (m.draft && !$('#text').value) $('#text').value = m.draft; }
     else if (m.type === 'auth_failed') { authFailed = true; dropToken(); showGate('Phiên đăng nhập đã hết hạn, hãy nhập lại PIN.'); }
     else if (m.type === 'phrases') { renderPhrases(m.phrases); loadSettings(); }
     else if (m.type === 'overlay_style') { /* cập nhật qua loadSettings khi lưu */ }
@@ -463,9 +465,11 @@
   function speak() {
     const box = $('#text'), text = box.value.trim();
     if (!text) return;
-    send({ type: 'speak', text });
-    box.value = '';
+    // Không gửi được thì giữ lại chữ; hàng đợi đầy thì server trả chữ về (draft) để điền lại.
+    if (send({ type: 'speak', text, draft: true })) box.value = '';
   }
+  // Giữ phiên khi trang mở lâu mà không bấm gì (server gia hạn mỗi lần nhận tin).
+  setInterval(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send('{"type":"ping"}'); }, 10 * 60 * 1000);
 
   $('#speak').onclick = speak;
   $('#stop').onclick = () => send({ type: 'stop' });
@@ -906,6 +910,11 @@
     } catch (e) { toast('Không tải được lịch sử: ' + e.message); }
   }
   $('#hrefresh').onclick = loadHistory;
+  $('#hclear').onclick = async () => {
+    if (!confirm('Xóa toàn bộ lịch sử đọc và thống kê? Không khôi phục lại được.')) return;
+    try { await api('DELETE', '/api/history'); toast('Đã xóa lịch sử.', true); } catch (e) { toast(e.message); }
+    loadHistory();
+  };
 
   connect();
 </script>

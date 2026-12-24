@@ -13,6 +13,8 @@ logs/
 
 .vscode/
 Thumbs.db
+# cấu hình riêng của máy (có mã PIN); mẫu ở config.example.json
+config.json
 config.json.tmp
 
 vanban.txt

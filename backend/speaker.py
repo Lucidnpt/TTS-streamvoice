@@ -40,6 +40,7 @@ class Speaker:
         self._live = {}                               # job id -> job chưa xong (đang chờ + đang làm)
         self._listeners = []
         self._lock = threading.Lock()
+        self._submit_lock = threading.Lock()          # chỉ một lệnh được thêm vào hàng đợi tại một thời điểm
         self._ids = itertools.count(1)
         self._running = True
         sink.prepare(engine.sample_rate)
@@ -71,15 +72,16 @@ class Speaker:
         text = normalize(text, self.max_chars)
         if not text:
             return False, "empty"
-        with self._lock:
-            job = {"id": next(self._ids), "text": text, "gen": self._gen, "t_submit": time.perf_counter(),
-                   "params": params, "source": source, "audio_s": 0.0, "error": None}
-            try:
-                self._jobs.put_nowait(job)
-            except queue.Full:
+        with self._submit_lock:                       # chỉ submit() thêm vào _jobs, nên đã còn chỗ thì put không thể đầy
+            if self._jobs.full():
                 return False, "queue_full"
-            self._live[job["id"]] = job
-        self._notify("queued", job)
+            job = {"id": next(self._ids), "text": text, "t_submit": time.perf_counter(),
+                   "params": params, "source": source, "audio_s": 0.0, "error": None}
+            self._notify("queued", job)               # trước khi luồng tổng hợp thấy job, để "queued" luôn tới đầu tiên
+            with self._lock:
+                job["gen"] = self._gen
+                self._live[job["id"]] = job
+                self._jobs.put_nowait(job)
         self.emit(self.status())
         return True, job["id"]
 
@@ -95,6 +97,10 @@ class Speaker:
                         break
             cancelled = list(self._live.values())
             self._live.clear()
+            now = time.perf_counter()
+            for job in cancelled:                     # đoạn đang phát dở: tính phần đã phát
+                t_play, secs = job.pop("playing", (now, 0.0))
+                job["audio_s"] += min(secs, now - t_play)
         for job in cancelled:
             self._notify("cancelled", job)
         self.emit({"type": "caption_clear"})
@@ -172,13 +178,20 @@ class Speaker:
                     self._notify("started", job)
                 self.emit({"type": "caption", "text": item["text"], "job": job["id"],
                            "seg": item["seg"], "duration": round(len(audio) / rate, 2)})
+                with self._lock:
+                    if gen != self._gen:
+                        continue
+                    job["playing"] = (time.perf_counter(), len(audio) / rate)
+                finished = False
                 try:
-                    self.sink.play(audio, rate, lambda: gen != self._gen)
+                    finished = self.sink.play(audio, rate, lambda: gen != self._gen)
                 except Exception as exc:
                     job["error"] = f"{type(exc).__name__}: {exc}"
                     log.exception("Lỗi phát âm thanh job %s", job["id"])
                     self.emit({"type": "error", "message": f"Lỗi phát âm thanh: {exc}"})
-                job["audio_s"] += len(audio) / rate
+                with self._lock:                      # stop() đã lấy "playing" thì phần đã phát được tính ở đó
+                    if job.pop("playing", None) and finished:
+                        job["audio_s"] += len(audio) / rate
                 self._log(item, len(audio) / rate, t_play)
             if item["last"]:
                 self._finish_job(gen, job)
@@ -195,6 +208,12 @@ class Speaker:
         nghe thấy thật ≈ start_ms + device_ms (độ trễ bộ đệm thiết bị)."""
         if not self.log_path:
             return
+        try:
+            self._write_log(item, audio_s, t_play)
+        except Exception as exc:                      # vd. file đang mở trong Excel: bỏ dòng này, không làm chết luồng phát
+            log.warning("Không ghi được %s: %s", self.log_path, exc)
+
+    def _write_log(self, item, audio_s, t_play):
         job = item["job"]
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         new = not self.log_path.exists()

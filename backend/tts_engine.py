@@ -5,8 +5,10 @@ import numpy as np
 
 from .config import VOICE_PRESETS
 from .pronounce import Abbreviations, Pronouncer
-from .spoken import end_sentence, expand_numbers, expand_units, strip_emoji, tidy_punctuation
+from .spoken import (end_sentence, expand_numbers, expand_titles, expand_units, replace_links, strip_emoji,
+                     tidy_punctuation)
 
+LINK_VI = "đường link"
 PEAK = 0.89     # -1 dBFS: chừa khoảng trống để không vỡ tiếng
 
 
@@ -51,10 +53,12 @@ class PiperEngine:
 
     def spoken_text(self, text):
         """Câu người dùng gõ -> câu đưa cho Piper."""
+        text = replace_links(text, LINK_VI if self.pronouncer else "link")      # trước tiên, khi link còn nguyên vẹn
         text = tidy_punctuation(strip_emoji(text))
         text = self.abbreviations.apply(text)       # trước, để cụm đầy đủ có từ tiếng Anh vẫn được Việt hóa
         if self.pronouncer:
-            text = expand_numbers(self.pronouncer.apply(expand_units(text), accents_from=text))
+            typed = text.replace(LINK_VI, " ")      # xét dấu trên chữ người dùng gõ, không tính chữ vừa thay vào
+            text = expand_numbers(self.pronouncer.apply(expand_units(expand_titles(text)), accents_from=typed))
         return end_sentence(text)
 
     def synthesize(self, text, params=None):

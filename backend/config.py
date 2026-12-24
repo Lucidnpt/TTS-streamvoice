@@ -25,7 +25,7 @@ DEFAULT_OVERLAY = {
 
 DEFAULT_ABBREVIATIONS = [{"word": w, "full": f} for w, f in (
     ("ko", "không"), ("đc", "được"), ("dc", "được"), ("mn", "mọi người"), ("mng", "mọi người"),
-    ("ae", "anh em"), ("ace", "anh chị em"), ("mk", "mình"), ("cx", "cũng"), ("vs", "với"),
+    ("ae", "anh em"), ("mk", "mình"), ("cx", "cũng"), ("vs", "với"),
     ("trc", "trước"), ("ntn", "như thế nào"), ("nma", "nhưng mà"), ("hnay", "hôm nay"),
     ("tks", "cảm ơn"), ("sn", "sinh nhật"), ("kb", "kết bạn"), ("ib", "inbox"),
 )]
@@ -51,13 +51,14 @@ DEFAULTS = {
     "host": "127.0.0.1",          # đổi thành "0.0.0.0" nếu muốn mở control panel từ điện thoại
     "port": 8765,
     "pin": "1234",                # ĐỔI mã này nếu mở ra mạng LAN
-    "model_path": "voices/en_US-lessac-medium.onnx",
+    "model_path": "voices/streamvoice.onnx",   # giọng tự fine-tune của dự án
     "output_device": "CABLE Input",   # số thứ tự, một phần tên thiết bị, hoặc null = loa mặc định
     "speed": 1.0,                 # >1 nói nhanh hơn
     "max_chars": 400,             # giới hạn độ dài một lần nói
     "max_queue": 5,               # số lệnh tối đa xếp hàng chờ
     "log_latency": True,          # ghi logs/latency.csv để làm số liệu cho báo cáo
     "history_path": "data/history.db",   # lịch sử mọi lần đọc (SQLite); null = tắt
+    "history_days": None,         # xóa lịch sử cũ hơn số ngày này khi khởi động; null = giữ mãi
     "phrases": DEFAULT_PHRASES,
     "stop_hotkey": DEFAULT_STOP_HOTKEY,
     "hotkeys_enabled": True,
@@ -73,11 +74,11 @@ SETTINGS_KEYS = ("phrases", "stop_hotkey", "hotkeys_enabled", "overlay", "englis
                  "abbreviations", "voice")
 
 
-def _merge(base, extra):
+def merge(base, extra):
     """Ghép dict lồng nhau: khóa thiếu trong file thì giữ giá trị mặc định."""
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
-            _merge(base[key], value)
+            merge(base[key], value)
         else:
             base[key] = value
     return base
@@ -92,13 +93,15 @@ def load_config(path=None):
     cfg = copy.deepcopy(DEFAULTS)
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))      # -sig: chấp nhận file có BOM (PowerShell, Notepad)
+        except UnicodeDecodeError:
+            raise ConfigError(f"config.json phải được lưu với mã hóa UTF-8 ({path}).") from None
         except json.JSONDecodeError as exc:
             raise ConfigError(f"config.json không phải JSON hợp lệ ({path}): {exc}") from None
         if not isinstance(data, dict):
             raise ConfigError(f"config.json phải là một object JSON ({path}).")
-        _merge(cfg, data)
-    validate_config(cfg, path)
+        merge(cfg, data)
+    cfg = validate_config(cfg, path)
     cfg["config_path"] = str(path)
     for key in ("model_path", "history_path"):
         if cfg.get(key) and not Path(cfg[key]).is_absolute():
@@ -106,10 +109,22 @@ def load_config(path=None):
     return cfg
 
 
+def check_model(cfg):
+    """Ném ConfigError có hướng dẫn nếu thiếu file giọng, thay vì để Piper báo lỗi thô."""
+    from .schemas import ConfigError
+
+    model = Path(cfg["model_path"])
+    missing = [str(p) for p in (model, Path(f"{model}.json")) if not p.is_file()]
+    if missing:
+        raise ConfigError("Không tìm thấy file giọng:\n" + "\n".join(f"  - {m}" for m in missing) +
+                          '\nTải giọng rồi sửa "model_path" trong config.json (xem mục "Thêm giọng đọc" trong README), '
+                          "hoặc chạy thử không cần giọng: python run.py --dry-run")
+
+
 def save_settings(path, updates):
     """Ghi các khóa cài đặt vào file JSON gốc, giữ nguyên mọi khóa khác (vd. model_path tương đối)."""
     path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     for key in SETTINGS_KEYS:
         if key in updates:
             data[key] = updates[key]

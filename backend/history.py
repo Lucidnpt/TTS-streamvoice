@@ -31,7 +31,7 @@ STATUS = {"queued": "queued", "started": "speaking", "done": "done", "cancelled"
 
 
 class HistoryStore:
-    def __init__(self, path):
+    def __init__(self, path, keep_days=None):
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path, check_same_thread=False)
@@ -44,6 +44,8 @@ class HistoryStore:
             self._db.executescript(SCHEMA)
             # Lần chạy trước tắt giữa chừng: lệnh chưa xong coi như bị huỷ.
             self._db.execute("UPDATE speech SET status='cancelled' WHERE status IN ('queued','speaking')")
+            if keep_days:
+                self._db.execute("DELETE FROM speech WHERE ts<?", (time.time() - keep_days * 86400,))
             self._db.commit()
 
     def close(self):
@@ -79,6 +81,13 @@ class HistoryStore:
         with self._lock:
             self._db.execute(f"UPDATE speech SET {cols} WHERE id=?", (*fields.values(), row))
             self._db.commit()
+
+    def clear(self):
+        """Xóa lịch sử, trừ các câu đang chờ hoặc đang đọc. Trả số dòng đã xóa."""
+        with self._lock:
+            n = self._db.execute("DELETE FROM speech WHERE status NOT IN ('queued','speaking')").rowcount
+            self._db.commit()
+        return n
 
     # ---- truy vấn ------------------------------------------------------------------
     def recent(self, limit=100):

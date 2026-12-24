@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from .text_utils import LINK, TITLES
+
 _DIGITS = "không một hai ba bốn năm sáu bảy tám chín".split()
 _SCALES = ("", " nghìn", " triệu", " tỷ")
 
@@ -20,6 +22,24 @@ def strip_emoji(text):
         keep.append(" " if emoji else c)
     text = " ".join("".join(keep).split())
     return re.sub(r"\s+(?=[.,!?])", "", text)
+
+
+def replace_links(text, word):
+    """Đường link -> một từ, giữ dấu câu đứng ngay sau link."""
+    def one(m):
+        link = m.group()
+        return word + link[len(link.rstrip(".,!?;:…)\"'")):]
+    return LINK.sub(one, text)
+
+
+_TITLE = re.compile(rf"(?<!\w)({'|'.join(TITLES)})\.\s*(?=(\w))")
+
+
+def expand_titles(text):
+    """"TP. Hồ Chí Minh" -> "thành phố Hồ Chí Minh", "Q. 1" -> "quận 1"."""
+    text = re.sub(r"(?<!\w)TP\.?\s*HCM(?!\w)", "thành phố Hồ Chí Minh", text)
+    text = _TITLE.sub(lambda m: TITLES[m[1]] + " " if m[2].isupper() else m.group(), text)
+    return re.sub(r"(?<!\w)([QP])\.\s*(?=\d)", lambda m: {"Q": "quận ", "P": "phường "}[m[1]], text)
 
 
 def tidy_punctuation(text):

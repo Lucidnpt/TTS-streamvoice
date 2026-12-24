@@ -68,7 +68,7 @@ def build_services(cfg, emit, dry_run=False):
         log.info("Đã nạp model trong %.1fs, sample rate %d Hz", engine.load_seconds, engine.sample_rate)
     log_path = ROOT / "logs" / "latency.csv" if cfg["log_latency"] else None
     speaker = Speaker(engine, sink, emit, cfg["max_queue"], cfg["max_chars"], log_path)
-    history = HistoryStore(cfg["history_path"]) if cfg.get("history_path") else None
+    history = HistoryStore(cfg["history_path"], cfg.get("history_days")) if cfg.get("history_path") else None
     if history:
         speaker.add_listener(history.on_job)
     hotkeys = hk.HotkeyManager(speaker)
@@ -194,7 +194,7 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
     async def put_settings(body: Settings):
         s = svc()
         try:
-            warnings = await asyncio.to_thread(s.settings.update, body.model_dump())
+            warnings = await asyncio.to_thread(s.settings.update, body.model_dump(exclude_unset=True))
         except SettingsError as exc:
             raise HTTPException(400, str(exc))
         await hub.broadcast({"type": "phrases", "phrases": cfg["phrases"]})
@@ -211,6 +211,10 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
     @app.get("/api/history", dependencies=authed)
     def get_history(limit: int = Query(100, ge=1, le=1000)):
         return {"items": history().recent(limit)}
+
+    @app.delete("/api/history", dependencies=authed)
+    def clear_history():
+        return {"ok": True, "deleted": history().clear()}
 
     @app.get("/api/stats", dependencies=authed)
     def get_stats(hours: float = Query(24, gt=0, le=24 * 365)):
@@ -241,8 +245,8 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
         except Exception:
             await ws.close(code=4400)
             return
-        token = first.get("token", "") if first.get("type") == "auth" else ""
-        if not auth.valid(token):
+        token = first.get("token", "") if isinstance(first, dict) and first.get("type") == "auth" else ""
+        if not isinstance(token, str) or not auth.valid(token):
             await send(ws, {"type": "auth_failed"})
             await ws.close(code=4401)
             return
@@ -255,6 +259,8 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
                 try:
                     msg = json.loads(await ws.receive_text())
                 except ValueError:
+                    continue
+                if not isinstance(msg, dict):
                     continue
                 if not auth.valid(token):                   # đã đăng xuất ở nơi khác
                     await send(ws, {"type": "auth_failed"})
@@ -271,7 +277,10 @@ def create_app(dry_run=False, cfg=None, services_factory=build_services):
                             continue
                     ok, info = speaker.submit(str(msg.get("text", "")), params, source)
                     if not ok:
-                        await send(ws, {"type": "error", "message": MESSAGES[info]})
+                        error = {"type": "error", "message": MESSAGES[info]}
+                        if msg.get("draft"):                # chữ vừa gõ: trả lại để giao diện điền lại vào ô nhập
+                            error["draft"] = str(msg.get("text", ""))
+                        await send(ws, error)
                 elif msg.get("type") == "stop":
                     speaker.stop()
         except WebSocketDisconnect:

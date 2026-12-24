@@ -35,11 +35,13 @@ class SoundDeviceSink:
         import sounddevice as sd
 
         self.sd = sd
+        self.device = device
         self.candidates = candidate_devices(device)
         self.latency = latency
         self.block_ms = block_ms
         self._stream = None
         self._rate = None
+        self._lost = False                            # thiết bị vừa lỗi: phải quét lại danh sách trước khi mở
 
     def prepare(self, sample_rate):
         """Mở luồng sẵn từ lúc khởi động. Thử lần lượt từng thiết bị khớp tên, mỗi thiết bị thử
@@ -47,6 +49,8 @@ class SoundDeviceSink:
         if self._stream is not None and self._rate == sample_rate:
             return
         self.close()
+        if self._lost:
+            self._rescan()
         last_error = None
         for device in self.candidates:
             for latency in dict.fromkeys([self.latency, "high"]):
@@ -60,13 +64,27 @@ class SoundDeviceSink:
                     if stream is not None:
                         stream.close()
                     continue
-                self._stream, self._rate = stream, sample_rate
+                self._stream, self._rate, self._lost = stream, sample_rate, False
                 self._describe(device, latency)
                 return
         raise RuntimeError(
             f"Không mở được thiết bị phát nào ({last_error}). Chạy 'python -m backend.audio_out', "
             "đặt output_device trong config.json thành số thứ tự của một dòng (MME), "
             "và tắt 'Allow applications to take exclusive control' của thiết bị trong Sound settings.")
+
+    def _rescan(self):
+        """PortAudio chỉ đọc danh sách thiết bị lúc khởi tạo; khởi tạo lại để thấy thiết bị vừa cắm lại."""
+        self.sd._terminate()
+        self.sd._initialize()
+        self.candidates = candidate_devices(self.device)
+
+    def _drop(self):
+        """Bỏ luồng hỏng; lần prepare() sau sẽ mở lại từ đầu."""
+        self._lost = True
+        try:
+            self.close()
+        except self.sd.PortAudioError:
+            pass
 
     def _describe(self, device, latency):
         try:
@@ -77,23 +95,35 @@ class SoundDeviceSink:
             pass
 
     def play(self, audio, sample_rate, should_stop):
-        """Phát hết thì trả True; bị ngắt (should_stop() = True) thì trả False."""
+        """Phát hết thì trả True; bị ngắt (should_stop() = True) thì trả False.
+        Thiết bị lỗi giữa chừng: mở lại một lần rồi phát tiếp; vẫn lỗi thì ném ngoại lệ, câu sau thử lại."""
         self.prepare(sample_rate)
         stereo = np.column_stack([audio, audio]).astype(np.float32)   # nhân đôi thành 2 kênh
         block = max(1, int(sample_rate * self.block_ms / 1000))
+        reopened = False
         for i in range(0, len(stereo), block):
             if should_stop():
                 return False
-            self._stream.write(stereo[i:i + block])
+            while True:
+                try:
+                    self._stream.write(stereo[i:i + block])
+                    break
+                except self.sd.PortAudioError as exc:
+                    self._drop()
+                    if reopened:
+                        raise
+                    log.warning("Thiết bị phát lỗi (%s), đang mở lại.", exc)
+                    reopened = True
+                    self.prepare(sample_rate)
         return True
 
     def latency_ms(self):
         return round(self._stream.latency * 1000) if self._stream else 0
 
     def close(self):
-        if self._stream is not None:
-            self._stream.close()
-            self._stream = None
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            stream.close()
 
 
 class NullSink:

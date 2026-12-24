@@ -14,7 +14,7 @@ import webbrowser
 import uvicorn
 
 from backend.app import create_app
-from backend.config import load_config
+from backend.config import check_model, load_config
 from backend.schemas import ConfigError
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -72,6 +72,8 @@ def main():
 
     try:
         cfg = load_config(args.config)
+        if not args.dry_run:
+            check_model(cfg)
     except ConfigError as exc:
         raise SystemExit(str(exc))
     shown = "127.0.0.1" if cfg["host"] in ("0.0.0.0", "") else cfg["host"]

@@ -131,6 +131,19 @@ class Processor:
         return audio.astype(np.float32), loud_before, loudness(meter, audio, sr), limited
 
 
+class SettingsMismatch(ValueError):
+    """Thư mục ra có file làm bằng thông số khác; chạy tiếp sẽ trộn hai bộ thông số."""
+
+
+def check_settings(out, files, settings):
+    saved = out / SETTINGS_FILE
+    if not saved.exists() or not any((out / f.name).exists() for f in files):
+        return
+    if json.loads(saved.read_text(encoding="utf-8")) != settings:
+        raise SettingsMismatch(f"{out} đã có file xử lý bằng thông số khác (xem {SETTINGS_FILE}). "
+                               "Thêm --overwrite (hoặc chọn \"Ghi đè file đã có\") để xử lý lại, hoặc chọn thư mục ra khác.")
+
+
 def run_batch(src, params, out=None, test=0, overwrite=False, log=print, progress=None, should_stop=None):
     """Xử lý cả thư mục. progress(i, n) được gọi sau mỗi file; should_stop() = True thì dừng sớm."""
     src = Path(src)
@@ -142,6 +155,8 @@ def run_batch(src, params, out=None, test=0, overwrite=False, log=print, progres
         raise FileNotFoundError(f"Không có file .wav nào trong {src}")
     out.mkdir(parents=True, exist_ok=True)
     settings = settings_of(params)
+    if not overwrite:
+        check_settings(out, files, settings)
     (out / SETTINGS_FILE).write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     log("Thông số: " + json.dumps(settings, ensure_ascii=False))
 
@@ -208,7 +223,7 @@ def main():
                          treble=a.treble, lufs=None if a.no_lufs else a.lufs, peak=a.peak)
     try:
         run_batch(a.src, params, out=a.out, test=a.test, overwrite=a.overwrite)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, SettingsMismatch) as exc:
         raise SystemExit(str(exc))
 
 

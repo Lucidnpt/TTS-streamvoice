@@ -3,12 +3,14 @@
 Không phụ thuộc FastAPI: lỗi được báo bằng SettingsError, tầng API đổi thành HTTP 400.
 Nhờ vậy logic này test được trực tiếp và dùng lại được ở nơi khác (vd. công cụ dòng lệnh).
 """
+import copy
 import threading
 import unicodedata
 
 from . import hotkeys as hk
 from .config import (DEFAULT_ABBREVIATIONS, DEFAULT_OVERLAY, DEFAULT_PHRASES, DEFAULT_STOP_HOTKEY, DEFAULT_VOICE,
-                     SETTINGS_KEYS, VOICE_PRESETS, save_settings, voice_params)
+                     SETTINGS_KEYS, VOICE_PRESETS, merge, save_settings, voice_params)
+from .schemas import Settings
 
 
 class SettingsError(ValueError):
@@ -51,17 +53,17 @@ class SettingsService:
         return self.hotkeys.apply(cfg["phrases"], cfg["stop_hotkey"], cfg["hotkeys_enabled"])
 
     def update(self, data):
-        """data: Settings.model_dump(). Trả danh sách cảnh báo; ném SettingsError nếu không hợp lệ."""
-        data = self._normalize(data)
+        """data: các trường cần đổi (Settings.model_dump(exclude_unset=True)); trường thiếu, kể cả trong
+        overlay và voice, giữ nguyên. Trả danh sách cảnh báo; ném SettingsError nếu không hợp lệ."""
         with self._lock:
+            changes = {k: v for k, v in data.items() if v is not None}
+            full = merge(copy.deepcopy(self.current()), changes)
+            data = self._normalize(Settings.model_validate(full).model_dump())
             save_settings(self.cfg["config_path"], data)
             self.cfg.update(data)
             return self.apply_runtime()
 
     def _normalize(self, data):
-        for key in ("english_words", "pronunciations", "abbreviations", "voice"):
-            if data.get(key) is None:
-                data[key] = self.cfg[key]
         for p in data["phrases"]:
             p["label"], p["text"] = p["label"].strip(), p["text"].strip()
             p["hotkey"] = hk.normalize_hotkey(p["hotkey"])

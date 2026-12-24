@@ -54,6 +54,7 @@ class AuthManager:
         return token
 
     def valid(self, token):
+        """Mỗi lần dùng thì gia hạn thêm ttl_s, để phiên không hết hạn giữa buổi stream dài."""
         if not token:
             return False
         with self._lock:
@@ -63,6 +64,7 @@ class AuthManager:
             if expires < time.monotonic():
                 del self._sessions[token]
                 return False
+            self._sessions[token] = time.monotonic() + self.ttl_s
             return True
 
     def logout(self, token):

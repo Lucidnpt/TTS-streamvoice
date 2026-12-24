@@ -1,6 +1,7 @@
-# Đủ để chạy test (chế độ --dry-run): không cần Piper, PortAudio hay keyboard.
-fastapi
-uvicorn[standard]
-numpy
+# Enough to run the tests: no Piper, PortAudio or keyboard needed.
+# Keep this file ASCII: older pip on Windows cannot read UTF-8 comments.
+fastapi>=0.115,<0.163
+uvicorn[standard]>=0.54,<0.55
+numpy>=2.2,<3
 httpx
 pytest

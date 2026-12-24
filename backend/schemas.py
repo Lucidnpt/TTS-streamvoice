@@ -58,11 +58,11 @@ class VoiceStyle(BaseModel):
 
 
 class Settings(BaseModel):
-    phrases: List[Phrase] = Field(default_factory=list, max_length=50)
-    stop_hotkey: str = Field("", max_length=60)
-    hotkeys_enabled: bool = True
-    overlay: OverlayStyle = Field(default_factory=OverlayStyle)
-    # Không gửi các trường này thì giữ nguyên giá trị đang có.
+    """Trường nào không gửi (hoặc null) thì giữ nguyên giá trị đang có."""
+    phrases: Optional[List[Phrase]] = Field(None, max_length=50)
+    stop_hotkey: Optional[str] = Field(None, max_length=60)
+    hotkeys_enabled: Optional[bool] = None
+    overlay: Optional[OverlayStyle] = None
     english_words: Optional[bool] = None
     pronunciations: Optional[List[Pronunciation]] = Field(None, max_length=500)
     abbreviations: Optional[List[Abbreviation]] = Field(None, max_length=500)
@@ -84,6 +84,7 @@ class AppConfig(BaseModel):
     max_queue: int = Field(..., ge=1, le=100)
     log_latency: bool
     history_path: Optional[str] = None
+    history_days: Optional[int] = Field(None, ge=1, le=36500)
     phrases: List[Phrase] = Field(..., max_length=50)
     stop_hotkey: str = Field("", max_length=60)
     hotkeys_enabled: bool
@@ -99,8 +100,9 @@ class ConfigError(ValueError):
 
 
 def validate_config(cfg, path=""):
+    """Trả cấu hình đã ép về đúng kiểu ("8765" -> 8765, "false" -> False)."""
     try:
-        AppConfig.model_validate(cfg)
+        return AppConfig.model_validate(cfg).model_dump()
     except ValidationError as exc:
         lines = [f"  - {'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
         raise ConfigError(f"config.json không hợp lệ ({path}):\n" + "\n".join(lines)) from None

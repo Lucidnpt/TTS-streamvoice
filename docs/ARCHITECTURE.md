@@ -315,7 +315,7 @@ Overlay chạy trong OBS, không đăng nhập, nên chỉ nhận `caption`, `ca
 |---|---|
 | Người khác trong mạng LAN điều khiển máy đọc | Mọi API trừ `/api/login` cần token phiên hoặc `X-Pin`. WebSocket điều khiển chỉ nhận token |
 | Dò PIN | Sai 5 lần trong 60 giây → khóa địa chỉ đó 60 giây (HTTP 429, áp dụng cho cả đăng nhập lẫn `X-Pin`). So sánh PIN bằng `secrets.compare_digest` |
-| PIN lộ từ trình duyệt | Trình duyệt chỉ lưu token ngẫu nhiên 192 bit (hết hạn sau 12 giờ, thu hồi được bằng nút Thoát), không lưu PIN |
+| PIN lộ từ trình duyệt | Trình duyệt chỉ lưu token ngẫu nhiên 192 bit (hết hạn sau 12 giờ không dùng, thu hồi được bằng nút Thoát), không lưu PIN |
 | Mở ra mạng LAN với PIN mặc định | `run.py` không cho chạy khi `host` không phải máy cục bộ mà `pin` vẫn là `1234` |
 | Overlay lộ thông tin | Overlay chỉ nhận sự kiện hiển thị (D8) |
 | Chèn CSS qua tên font | Pydantic: mẫu regex chặn `;{}<>"` |
@@ -332,6 +332,7 @@ pytest
 
 | Tệp | Phạm vi |
 |---|---|
+| `tests/test_regressions.py` | Mỗi test ứng với một lỗi đã sửa ở mục 7.1 |
 | `tests/test_text.py` | Chia câu; đọc số, giờ, ngày, đơn vị; bỏ emoji; nhận diện âm tiết Việt; từ viết tắt; Việt hóa từ tiếng Anh và từ điển người dùng |
 | `tests/test_speaker.py` | Vòng đời job, thứ tự phát, Dừng, hàng đợi đầy, lỗi tổng hợp không làm chết luồng, thông số nghe thử, ghi lịch sử |
 | `tests/test_config_auth_settings.py` | Ghép và kiểm tra `config.json`; đăng nhập, token, khóa khi dò PIN; `SettingsService` (lưu, áp dụng, báo trùng); thống kê |
@@ -366,3 +367,20 @@ Thí nghiệm gợi ý: so sánh `start_ms` khi có và không chia câu, giữa
 | 11 | `close()` không dừng đoạn đang phát | Tắt app phải chờ hết câu | Tăng thế hệ và chờ luồng kết thúc |
 | 12 | Thông báo bằng `print` rải rác | Không lọc được mức độ, không có thời gian | Dùng `logging`, thêm `--verbose` |
 | 13 | Không có test và CI | Sửa một chỗ có thể hỏng chỗ khác mà không biết | 55 test + GitHub Actions trên Windows và Ubuntu |
+
+### 7.1 Rà soát lần hai
+
+| # | Vấn đề | Đã sửa |
+|---|---|---|
+| 1 | `latency.csv` bị khóa (đang mở trong Excel) làm chết luồng phát | Lỗi ghi log chỉ cảnh báo và bỏ dòng đó |
+| 2 | Thiết bị âm thanh lỗi một lần là không phát được nữa | Quét lại thiết bị, mở lại luồng và phát tiếp; chưa được thì câu sau thử lại |
+| 3 | `PUT /api/settings` thiếu trường làm mất cài đặt | Chỉ đổi trường được gửi, kể cả trong `overlay` và `voice` |
+| 4 | Giữ phím tắt làm câu bị đọc nhiều lần | Chỉ nhận một lần cho tới khi nhả phím |
+| 5 | Cấu hình sai kiểu vẫn qua kiểm tra | Dùng giá trị đã ép kiểu; chấp nhận UTF-8 có BOM; báo rõ khi thiếu file giọng |
+| 6 | Lịch sử kẹt ở `queued`; câu bị dừng ghi 0 giây | Báo `queued` trước khi đưa job vào hàng đợi; cộng phần đã phát khi Dừng |
+| 7 | Mất chữ vừa gõ khi mất kết nối hoặc hàng đợi đầy | Giữ lại hoặc trả chữ về ô nhập |
+| 8 | Phiên hết hạn giữa buổi stream | Gia hạn mỗi lần dùng; trang điều khiển tự giữ phiên |
+| 9 | `config.json` chứa PIN nằm trong Git | Chỉ đưa `config.example.json` lên Git |
+| 10 | Lịch sử tăng mãi | Nút xóa, `DELETE /api/history`, `history_days` |
+| 11 | Đọc sai link, "TP.", "ace" | Thay link, mở rộng chức danh và địa danh, bỏ "ace" khỏi danh sách mặc định |
+| 12 | `adjust_voice.py` trộn hai bộ thông số trong một thư mục | Dừng và yêu cầu `--overwrite` |
