@@ -57,6 +57,7 @@ DEFAULTS = {
     "max_chars": 400,             # giới hạn độ dài một lần nói
     "max_queue": 5,               # số lệnh tối đa xếp hàng chờ
     "log_latency": True,          # ghi logs/latency.csv để làm số liệu cho báo cáo
+    "history_path": "data/history.db",   # lịch sử mọi lần đọc (SQLite); null = tắt
     "phrases": DEFAULT_PHRASES,
     "stop_hotkey": DEFAULT_STOP_HOTKEY,
     "hotkeys_enabled": True,
@@ -72,19 +73,36 @@ SETTINGS_KEYS = ("phrases", "stop_hotkey", "hotkeys_enabled", "overlay", "englis
                  "abbreviations", "voice")
 
 
+def _merge(base, extra):
+    """Ghép dict lồng nhau: khóa thiếu trong file thì giữ giá trị mặc định."""
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _merge(base[key], value)
+        else:
+            base[key] = value
+    return base
+
+
 def load_config(path=None):
+    """Đọc config.json, ghép với mặc định, kiểm tra kiểu và miền giá trị.
+    Ném schemas.ConfigError (thông báo dễ đọc) nếu file sai, thay vì để lỗi xảy ra giữa buổi stream."""
+    from .schemas import ConfigError, validate_config
+
     path = Path(path) if path else CONFIG_PATH
     cfg = copy.deepcopy(DEFAULTS)
     if path.exists():
-        data = json.loads(path.read_text(encoding="utf-8"))
-        overlay = data.pop("overlay", None)
-        cfg.update(data)
-        if isinstance(overlay, dict):
-            cfg["overlay"].update(overlay)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"config.json không phải JSON hợp lệ ({path}): {exc}") from None
+        if not isinstance(data, dict):
+            raise ConfigError(f"config.json phải là một object JSON ({path}).")
+        _merge(cfg, data)
+    validate_config(cfg, path)
     cfg["config_path"] = str(path)
-    model = Path(cfg["model_path"])
-    if not model.is_absolute():
-        cfg["model_path"] = str(ROOT / model)
+    for key in ("model_path", "history_path"):
+        if cfg.get(key) and not Path(cfg[key]).is_absolute():
+            cfg[key] = str(ROOT / cfg[key])
     return cfg
 
 

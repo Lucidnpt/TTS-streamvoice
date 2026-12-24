@@ -1,0 +1,6 @@
+# Đủ để chạy test (chế độ --dry-run): không cần Piper, PortAudio hay keyboard.
+fastapi
+uvicorn[standard]
+numpy
+httpx
+pytest

@@ -18,3 +18,5 @@ config.json.tmp
 vanban.txt
 training_artifacts/
 asr_filter_report.csv
+
+data/

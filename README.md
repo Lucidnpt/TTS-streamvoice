@@ -18,9 +18,11 @@ Dự án gồm hai phần:
 - Bốn kiểu giọng có sẵn, hoặc tự chỉnh tốc độ, độ biến thiên, khoảng nghỉ và âm lượng.
 - Đọc số, giờ, ngày, tiền thành chữ và bỏ qua emoji.
 - Overlay phụ đề cho OBS: chỉnh cỡ chữ, font, màu, viền và vị trí, cập nhật ngay khi lưu.
-- Ghi độ trễ từng câu vào `logs/latency.csv`.
+- Ghi độ trễ từng câu vào `logs/latency.csv`, và lưu lịch sử mọi lần đọc (SQLite) kèm thống kê trong tab **Lịch sử**.
 
 ## Cách hoạt động
+
+Kiến trúc, sơ đồ UML và các quyết định thiết kế: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```
 Cửa sổ app / trình duyệt ──WebSocket──┐
@@ -101,21 +103,22 @@ Câu nói nhanh, phím tắt, kiểu giọng, cách đọc, từ viết tắt v�
 |---|---|---|
 | `host` | `127.0.0.1` | Đổi thành `0.0.0.0` để điều khiển từ thiết bị khác trong mạng LAN |
 | `port` | `8765` | Cổng server |
-| `pin` | `1234` | Mã PIN cho trang điều khiển và API |
+| `pin` | `1234` | Mã PIN cho trang điều khiển và API (ít nhất 4 ký tự) |
 | `model_path` | `voices/en_US-lessac-medium.onnx` | File giọng |
 | `output_device` | `CABLE Input` | Tên, một phần tên hoặc số thứ tự thiết bị; `null` là loa mặc định |
 | `speed` | `1.0` | Tốc độ đọc chung, nhân với tốc độ của kiểu giọng |
 | `max_chars` | `400` | Số ký tự tối đa mỗi lần đọc, phần thừa bị cắt |
 | `max_queue` | `5` | Số câu tối đa trong hàng đợi |
 | `log_latency` | `true` | Ghi `logs/latency.csv` |
+| `history_path` | `data/history.db` | File lịch sử đọc (SQLite); `null` để tắt |
 | `english_words` | `true` | Đọc từ tiếng Anh theo kiểu Việt hóa (chỉ với giọng tiếng Việt) |
 | `voice` | kiểu `default` | Kiểu giọng (`default`, `stable`, `slow`, `expressive`) và thông số tự chỉnh |
 | `abbreviations` | 18 từ hay gặp | Từ viết tắt: `[{"word": "mn", "full": "mọi người"}]` |
 | `pronunciations` | `[]` | Từ điển cách đọc: `[{"word": "animation", "reading": "a ni mây sần"}]` |
 
-Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.json`.
+Cột "Mặc định" là giá trị dùng khi khóa không có trong `config.json`. Khi khởi động, `config.json` được kiểm tra kiểu và miền giá trị; nếu có mục sai, chương trình dừng và chỉ ra mục đó thay vì lỗi giữa buổi stream.
 
-> **Lưu ý:** hãy đổi `pin` trước khi đặt `host` thành `0.0.0.0`. Trang overlay không yêu cầu PIN, nên ai trong mạng LAN cũng xem được phụ đề.
+> **Lưu ý:** StreamVoice không chạy nếu `host` mở ra mạng LAN (vd. `0.0.0.0`) mà `pin` vẫn là `1234`. Trang overlay không yêu cầu PIN nên ai trong mạng LAN cũng xem được phụ đề, nhưng overlay chỉ nhận phụ đề và kiểu chữ, không nhận trạng thái hay cài đặt.
 
 Phím tắt mặc định: `Ctrl+Alt+1` đến `Ctrl+Alt+4` cho câu nói nhanh, `Ctrl+Alt+S` để dừng.
 
@@ -151,12 +154,22 @@ python -m backend.pronounce "Bạn có skill tốt đấy"
 
 | Phương thức | Đường dẫn | Nội dung |
 |---|---|---|
+| POST | `/api/login` | `{"pin": "..."}`, trả `{"token": "..."}` |
+| POST | `/api/logout` | Thu hồi token đang dùng |
 | POST | `/api/speak` | `{"text": "..."}` |
 | POST | `/api/stop` | Không có |
+| GET | `/api/status` | Đang đọc hay rảnh, số câu đang chờ |
 | GET | `/api/reading?word=skill` | Cách đọc mặc định của một từ |
 | GET, PUT | `/api/settings` | Câu nói nhanh, phím tắt, kiểu phụ đề, kiểu giọng, cách đọc, từ viết tắt |
+| GET | `/api/history?limit=100` | Các lần đọc gần nhất |
+| GET | `/api/stats?hours=24` | Thống kê: số lần đọc theo trạng thái và nguồn, độ trễ p50/p95 |
 
-Mọi yêu cầu cần header `X-Pin`.
+Mọi yêu cầu (trừ `/api/login`) cần một trong hai header:
+
+- `Authorization: Bearer <token>`: token lấy từ `/api/login`. Trang điều khiển dùng cách này, trình duyệt chỉ lưu token chứ không lưu PIN.
+- `X-Pin: <pin>`: tiện cho Stream Deck, AutoHotkey và các công cụ tự động.
+
+Nhập sai PIN 5 lần trong 1 phút thì địa chỉ đó bị khóa 1 phút (HTTP 429).
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8765/api/stop -Method Post -Headers @{ "X-Pin" = "1234" }
@@ -219,7 +232,13 @@ Dữ liệu huấn luyện không có chữ số và từ mượn, nên ứng d�
 run.py                     điểm khởi chạy
 config.json                cấu hình
 backend/
-  app.py                   server FastAPI: WebSocket, REST, trang web
+  app.py                   tầng API (FastAPI) và nơi lắp ráp các thành phần
+  auth.py                  đăng nhập bằng PIN, token phiên, khóa khi dò PIN
+  hub.py                   đẩy sự kiện tới trang điều khiển và overlay (tách kênh)
+  schemas.py               mô hình dữ liệu, kiểm tra API và config.json
+  settings_service.py      nghiệp vụ cài đặt: kiểm tra, lưu, áp dụng
+  history.py               lịch sử đọc và thống kê (SQLite)
+  interfaces.py            giao diện TTSEngine, AudioSink
   speaker.py               hàng đợi, luồng tổng hợp và luồng phát
   tts_engine.py            gọi Piper
   audio_out.py             phát ra thiết bị âm thanh
@@ -229,6 +248,8 @@ backend/
   spoken.py                đọc số, đơn vị, bỏ emoji
   loanwords_vi.txt         cách đọc có sẵn của từ tiếng Anh hay gặp
   config.py                đọc và ghi cấu hình
+tests/                     kiểm thử tự động (pytest)
+docs/ARCHITECTURE.md       kiến trúc, sơ đồ UML, quyết định thiết kế
 web/
   control.html             trang điều khiển
   overlay.html             phụ đề cho OBS
@@ -246,6 +267,17 @@ tools/
 voices/                    file giọng (không đưa lên Git)
 ```
 
+## Kiểm thử
+
+Bộ test chạy ở chế độ không cần giọng hay loa, trên Windows lẫn Linux:
+
+```powershell
+pip install -r requirements-dev.txt
+pytest
+```
+
+GitHub Actions chạy lại toàn bộ test mỗi lần push (`.github/workflows/ci.yml`).
+
 ## Sự cố thường gặp
 
 | Hiện tượng | Cách xử lý |
@@ -253,5 +285,7 @@ voices/                    file giọng (không đưa lên Git)
 | Không tìm thấy thiết bị phát | Chạy `python -m backend.audio_out` rồi sửa `output_device` |
 | Không mở được thiết bị phát | Chọn số thứ tự của dòng MME, tắt "Allow applications to take exclusive control" trong Sound settings |
 | Lỗi khi nạp giọng | Kiểm tra `model_path` và file `.onnx.json` nằm cạnh file `.onnx` |
+| "config.json không hợp lệ" khi khởi động | Sửa mục được nêu trong thông báo; xóa mục đó để dùng giá trị mặc định |
+| "Nhập sai PIN quá nhiều lần" | Đợi 1 phút rồi nhập lại |
 | Phụ đề hiện sớm hơn tiếng | Thêm `?delay=200` vào URL overlay |
 | Hết bộ nhớ GPU khi huấn luyện | `train_local.py`: thêm `--batch-size 2` hoặc `--segment-size 4096` |

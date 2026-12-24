@@ -1,7 +1,10 @@
 """Phát audio ra thiết bị (vd. VB-CABLE) bằng luồng blocking, có thể ngắt giữa chừng."""
+import logging
 import time
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 # Thứ tự thử các host API của Windows (nhỏ hơn = thử trước). MME chịu mọi sample rate nhất.
 HOST_RANK = {"MME": 0, "Windows DirectSound": 1, "Windows WASAPI": 2}
@@ -69,7 +72,7 @@ class SoundDeviceSink:
         try:
             info = self.sd.query_devices(device, "output")
             host = self.sd.query_hostapis(info["hostapi"])["name"]
-            print(f"Phát ra: {info['name']} ({host}), latency={latency}")
+            log.info("Phát ra: %s (%s), latency=%s", info["name"], host, latency)
         except Exception:
             pass
 

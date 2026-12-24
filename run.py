@@ -5,6 +5,7 @@
     python run.py --web             # chỉ chạy server, điều khiển bằng trình duyệt / điện thoại
 """
 import argparse
+import logging
 import sys
 import threading
 import time
@@ -14,6 +15,9 @@ import uvicorn
 
 from backend.app import create_app
 from backend.config import load_config
+from backend.schemas import ConfigError
+
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 class DesktopApi:
@@ -36,7 +40,7 @@ def run_desktop(server, local_base, pin):
     try:
         import webview
     except ImportError:
-        print("Chưa cài pywebview (pip install pywebview), mở bằng trình duyệt thay thế.")
+        logging.warning("Chưa cài pywebview (pip install pywebview), mở bằng trình duyệt thay thế.")
         webbrowser.open(url)
         try:
             thread.join()
@@ -61,15 +65,23 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="không dùng Piper/loa")
     ap.add_argument("--web", action="store_true", help="chỉ chạy server, không mở cửa sổ app")
     ap.add_argument("--config", help="đường dẫn config.json khác")
+    ap.add_argument("--verbose", action="store_true", help="ghi log chi tiết (DEBUG)")
     args = ap.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
 
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as exc:
+        raise SystemExit(str(exc))
     shown = "127.0.0.1" if cfg["host"] in ("0.0.0.0", "") else cfg["host"]
     base = f"http://{shown}:{cfg['port']}"
+    if cfg["host"] not in LOCAL_HOSTS and cfg["pin"] == "1234":
+        # Mở ra mạng LAN với PIN mặc định = ai trong mạng cũng điều khiển được máy đọc: không cho chạy.
+        raise SystemExit('Đang mở ra mạng LAN ("host": "%s") nhưng PIN vẫn là 1234. '
+                         'Hãy đổi "pin" trong config.json rồi chạy lại.' % cfg["host"])
     print(f"Control panel : {base}/control")
     print(f"Overlay (OBS) : {base}/overlay")
-    if cfg["host"] not in ("127.0.0.1", "localhost") and cfg["pin"] == "1234":
-        print("CẢNH BÁO: đang mở ra mạng LAN nhưng PIN vẫn là 1234, hãy đổi trong config.json.")
 
     app = create_app(args.dry_run, cfg)
     if args.web:

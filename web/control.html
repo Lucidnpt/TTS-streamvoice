@@ -135,13 +135,28 @@
     background: var(--panel); border: 1px solid var(--live); border-radius: 8px; padding: 10px 16px;
   }
   #toast.ok { border-color: var(--ready); }
+
+  /* ---- lịch sử ---- */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+  #htable { width: 100%; border-collapse: collapse; font-size: 14px; }
+  #htable th, #htable td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #htable th { color: var(--muted); font-weight: 600; font-size: 13px; white-space: nowrap; }
+  #htable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #htable td.txt { min-width: 200px; overflow-wrap: anywhere; }
+  #htable tr:last-child td { border-bottom: 0; }
+  .st-done { color: var(--ready); } .st-cancelled, .st-failed { color: var(--live); } .st-queued, .st-speaking { color: var(--warn); }
 </style>
 </head>
 <body data-state="offline">
 <main>
   <header>
     <h1>StreamVoice</h1>
-    <div id="status"><span id="dot"></span><span id="label">Mất kết nối</span><span id="pending" class="hint"></span></div>
+    <div id="status"><span id="dot"></span><span id="label">Mất kết nối</span><span id="pending" class="hint"></span>
+      <button class="small" id="logout" title="Đăng xuất khỏi thiết bị này">Thoát</button></div>
   </header>
 
   <nav role="tablist">
@@ -152,6 +167,7 @@
     <button role="tab" data-for="abbr-tab">Viết tắt</button>
     <button role="tab" data-for="caption-tab">Phụ đề</button>
     <button role="tab" data-for="obs-tab">OBS</button>
+    <button role="tab" data-for="history-tab">Lịch sử</button>
   </nav>
 
   <!-- ============ ĐIỀU KHIỂN ============ -->
@@ -314,6 +330,22 @@
       <p>Âm thanh: trong OBS thêm nguồn <b>Audio Input Capture</b> chọn thiết bị <b>CABLE Output</b>.</p>
     </div>
   </section>
+
+  <!-- ============ LỊCH SỬ ============ -->
+  <section data-tab="history-tab" hidden>
+    <div class="stats" id="hstats"></div>
+    <div class="row" style="margin-top:0">
+      <span class="hint">Thống kê 24 giờ gần nhất. "Bắt đầu đọc" là thời gian từ lúc gửi lệnh tới lúc tiếng bắt đầu phát.</span>
+      <button class="small" id="hrefresh">Làm mới</button>
+    </div>
+    <div class="tablewrap">
+      <table id="htable">
+        <thead><tr><th>Giờ</th><th>Nguồn</th><th>Nội dung</th><th>Trạng thái</th><th>Bắt đầu đọc</th><th>Thời lượng</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint" id="hempty" hidden>Chưa có lần đọc nào.</p>
+  </section>
 </main>
 
 <div id="gate" hidden>
@@ -334,10 +366,11 @@
     set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
     del: k => { try { localStorage.removeItem(k); } catch {} },
   };
-  let pin = store.get('sv_pin');
-  // App desktop mở trang với #pin=... để khỏi phải nhập PIN.
-  const hashPin = new URLSearchParams(location.hash.slice(1)).get('pin');
-  if (hashPin) { pin = hashPin; history.replaceState(null, '', location.pathname + location.search); }
+  store.del('sv_pin');                 // bản cũ lưu PIN trong trình duyệt; giờ chỉ lưu token phiên
+  let token = store.get('sv_token');
+  // App desktop mở trang với #pin=... để khỏi phải nhập PIN; PIN chỉ dùng một lần để đổi lấy token.
+  let pin = new URLSearchParams(location.hash.slice(1)).get('pin') || '';
+  if (pin) history.replaceState(null, '', location.pathname + location.search);
 
   function toast(msg, ok = false) {
     const t = $('#toast');
@@ -352,6 +385,7 @@
     document.querySelectorAll('section[data-tab]').forEach(s => { s.hidden = s.dataset.tab !== id; });
     store.set('sv_tab', id);
     if (id === 'caption-tab') fitStage();
+    if (id === 'history-tab' && token) loadHistory();
   }
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.for));
   showTab(document.querySelector(`section[data-tab="${store.get('sv_tab')}"]`) ? store.get('sv_tab') : 'control');
@@ -389,23 +423,41 @@
   }
 
   function handle(m) {
-    if (m.type === 'ready') { $('#gate').hidden = true; store.set('sv_pin', pin); renderPhrases(m.phrases); loadSettings(); }
-    else if (m.type === 'status') { setState(m.state, m.pending); if (m.state === 'idle') $('#now').textContent = ''; }
+    if (m.type === 'ready') { $('#gate').hidden = true; renderPhrases(m.phrases); loadSettings(); }
+    else if (m.type === 'status') {
+      setState(m.state, m.pending);
+      if (m.state === 'idle') $('#now').textContent = '';
+      if (!document.querySelector('section[data-tab="history-tab"]').hidden) { clearTimeout(handle.h); handle.h = setTimeout(loadHistory, 300); }
+    }
     else if (m.type === 'caption') $('#now').textContent = 'Đang nói: ' + m.text;
     else if (m.type === 'caption_clear') $('#now').textContent = '';
     else if (m.type === 'error') toast(m.message);
-    else if (m.type === 'auth_failed') { authFailed = true; store.del('sv_pin'); pin = ''; showGate('Mã PIN không đúng.'); }
+    else if (m.type === 'auth_failed') { authFailed = true; dropToken(); showGate('Phiên đăng nhập đã hết hạn, hãy nhập lại PIN.'); }
     else if (m.type === 'phrases') { renderPhrases(m.phrases); loadSettings(); }
     else if (m.type === 'overlay_style') { /* cập nhật qua loadSettings khi lưu */ }
   }
 
+  function dropToken() { token = ''; store.del('sv_token'); }
+  function closeWs() { if (ws) { authFailed = true; const s = ws; ws = null; s.close(); } }
+
+  async function login(p) {
+    try {
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: p }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return showGate(d.detail || `Lỗi ${r.status}`);
+      token = d.token; store.set('sv_token', token);
+      $('#gate').hidden = true;
+      connect();
+    } catch { showGate('Không kết nối được tới StreamVoice.'); }
+  }
+
   function connect() {
-    if (!pin) return showGate();
+    if (!token) { if (pin) { const p = pin; pin = ''; return login(p); } return showGate(); }
     authFailed = false;
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/control`);
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', pin }));
-    ws.onmessage = e => handle(JSON.parse(e.data));
-    ws.onclose = () => { setState('offline'); if (!authFailed) setTimeout(connect, 1500); };
+    const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/control`);
+    sock.onopen = () => sock.send(JSON.stringify({ type: 'auth', token }));
+    sock.onmessage = e => handle(JSON.parse(e.data));
+    sock.onclose = () => { if (ws !== sock) return; setState('offline'); if (!authFailed) setTimeout(connect, 1500); };
   }
 
   function speak() {
@@ -418,8 +470,12 @@
   $('#speak').onclick = speak;
   $('#stop').onclick = () => send({ type: 'stop' });
   $('#text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); speak(); } });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') send({ type: 'stop' }); });
-  $('#connect').onclick = () => { pin = $('#pin').value.trim(); if (pin) { ws && ws.close(); connect(); } };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#gate').hidden) send({ type: 'stop' }); });
+  $('#connect').onclick = () => { const p = $('#pin').value.trim(); if (p) { $('#pin').value = ''; closeWs(); login(p); } };
+  $('#logout').onclick = async () => {
+    try { await fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }); } catch {}
+    clearTimeout(handle.h); dropToken(); closeWs(); setState('offline'); showGate();
+  };
   $('#pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('#connect').click(); });
 
   // ---------------- API cài đặt ----------------
@@ -427,10 +483,11 @@
 
   async function api(method, path, body) {
     const r = await fetch(path, {
-      method, headers: { 'Content-Type': 'application/json', 'X-Pin': pin },
+      method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await r.json().catch(() => ({}));
+    if (r.status === 401) { dropToken(); closeWs(); showGate('Phiên đăng nhập đã hết hạn, hãy nhập lại PIN.'); }
     if (!r.ok) {
       const d = data.detail;
       const msg = Array.isArray(d) ? d.map(x => `${x.loc.slice(1).join(' › ')}: ${x.msg}`).join('; ') : (d || `Lỗi ${r.status}`);
@@ -821,6 +878,34 @@
     if (window.pywebview && window.pywebview.api && window.pywebview.api.open_url) window.pywebview.api.open_url(url);
     else window.open(url, '_blank');
   };
+
+  // ---------------- lịch sử ----------------
+  const SOURCE_VI = { panel: 'Giao diện', hotkey: 'Phím tắt', api: 'REST API', preview: 'Nghe thử' };
+  const STATUS_VI = { queued: 'Đang chờ', speaking: 'Đang đọc', done: 'Đã đọc', cancelled: 'Đã dừng', failed: 'Lỗi' };
+  const msText = v => (v == null ? '—' : `${v} ms`);
+
+  async function loadHistory() {
+    if (!token) return;
+    try {
+      const [st, h] = await Promise.all([api('GET', '/api/stats'), api('GET', '/api/history?limit=200')]);
+      const n = k => st.by_status[k] || 0;
+      const tiles = [
+        [n('done'), 'Đã đọc'], [n('cancelled') + n('failed'), 'Bị dừng / lỗi'],
+        [msText(st.start_ms.p50), 'Bắt đầu đọc (trung vị)'], [msText(st.start_ms.p95), 'Bắt đầu đọc (p95)'],
+        [msText(st.synth_ms.p50), 'Tổng hợp câu đầu (trung vị)'], [`${st.audio_s} s`, 'Tổng thời lượng đã đọc'],
+      ];
+      $('#hstats').replaceChildren(...tiles.map(([v, l]) => el('div', { className: 'stat' }, el('b', { textContent: v }), el('span', { textContent: l }))));
+      $('#htable tbody').replaceChildren(...h.items.map(i => el('tr', {},
+        el('td', { className: 'num', textContent: new Date(i.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) }),
+        el('td', { textContent: SOURCE_VI[i.source] || i.source }),
+        el('td', { className: 'txt', textContent: i.text, title: i.error || '' }),
+        el('td', { className: 'st-' + i.status, textContent: STATUS_VI[i.status] || i.status }),
+        el('td', { className: 'num', textContent: msText(i.start_ms) }),
+        el('td', { className: 'num', textContent: i.audio_s == null ? '—' : `${i.audio_s} s` }))));
+      $('#hempty').hidden = h.items.length > 0;
+    } catch (e) { toast('Không tải được lịch sử: ' + e.message); }
+  }
+  $('#hrefresh').onclick = loadHistory;
 
   connect();
 </script>
